@@ -1,0 +1,10 @@
+node_modules/
+dist/
+artifacts/
+.playwright/
+.env*
+*.zip
+*.log
+.vscode/
+Thumbs.db
+.DS_Store
