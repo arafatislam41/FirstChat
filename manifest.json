@@ -1,0 +1,8 @@
+{
+ "manifest_version":3,"version":"4.1.0",
+ "name":"FirstChat • Messenger",
+ "description":"Search greetings, compare conversation dates and scroll toward the first available message.",
+ "permissions":["scripting","activeTab"],
+ "action":{"default_title":"FirstChat • Start / Stop"},
+ "background":{"service_worker":"worker.js"}
+}
