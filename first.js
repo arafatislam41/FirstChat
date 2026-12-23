@@ -1,7 +1,29 @@
 (()=>{
 'use strict';
-const phrases=['আসসালামু আলাইকুম','Assalamu Alaikum','Assalamualaikum','Good Morning','গুড মর্নিং','Good Night','গুড নাইট','আল্লাহ হাফেজ','Allah Hafez','Allah Hafiz','শুভ সকাল','শুভ রাত্রি'];
+
 const norm=s=>String(s||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
+// Search the most common form from every group before trying the alternatives.
+const phraseGroups=[
+ ['আসসালামু আলাইকুম','আসসালামুয়ালাইকুম','আসসালামুআলাইকুম'],
+ ['Assalamu Alaikum','Assalamualaikum','Assalam Alaikum'],
+ ['ওয়ালাইকুম আসসালাম','ওয়ালাইকুম সালাম','ওয়ালাইকুমুস সালাম'],
+ ['Wa Alaikum Assalam','Walaikum Assalam','Walaikum Salam'],
+ ['Good Morning','Goodmorning','Gud Morning'],
+ ['গুড মর্নিং','গুডমর্নিং','শুভ সকাল'],
+ ['Good Night','Goodnight','Gud Night'],
+ ['গুড নাইট','গুডনাইট','শুভ রাত্রি'],
+ ['আল্লাহ হাফেজ','আল্লাহ হাফিজ','আল্লাহ্ হাফেজ'],
+ ['Allah Hafez','Allah Hafiz','Allah Hafej'],
+ ['কেমন আছো','কেমন আছ','কেমন আছেন'],
+ ['Kemon acho','Kemon aso','Kmn acho'],
+ ['কি করো','কী করো','কি কর'],
+ ['Ki koro','Ki koros','Ki korcho'],
+ ['ভালো থেকো','ভাল থেকো','ভালো থাকবেন'],
+ ['Bhalo theko','Valo theko','Valo thaiko']
+];
+const variants=Array.from({length:Math.max(...phraseGroups.map(g=>g.length))},(_,i)=>
+ phraseGroups.map(g=>g[i]).filter(Boolean)).flat();
+const phrases=[...new Map(variants.map(s=>[norm(s),s])).values()];
 function parseStamp(label){
  const m=norm(label).match(/message sent (january|february|march|april|may|june|july|august|september|october|november|december) (\d{1,2}), (20\d\d), (\d{1,2}):(\d\d) ?(am|pm)/);
  if(!m)return null;
@@ -19,23 +41,28 @@ const thread=path();
 const host=document.createElement('div');
 host.style.cssText='all:initial!important;position:fixed!important;bottom:16px!important;left:16px!important;z-index:2147483647!important';
 const root=host.attachShadow({mode:'closed'});
-root.innerHTML=`<style>section{background:#10253a;color:#edf6ff;border:1px solid #36536c;border-radius:16px;width:min(285px,80vw);box-shadow:0 5px 20px #0004;font:14px/1.5 system-ui;padding:15px}header{display:flex;align-items:center;gap:6px}b{color:#64edd4;flex:1;font-size:16px}button{background:#274660;color:white;border:0;border-radius:8px;padding:7px;cursor:pointer}progress{width:100%;accent-color:#48ddba;height:6px}p{margin:9px 0}small{color:#bed6ea;white-space:pre-line}</style><section><header><b>⇈ FirstChat 4.1</b><button id="pause">Pause</button><button id="close">Stop</button></header><progress max="12" value="0"></progress><p role="status"></p><small></small></section>`;
+root.innerHTML=`<style>section{background:#10253a;color:#edf6ff;border:1px solid #36536c;border-radius:16px;width:min(285px,80vw);box-shadow:0 5px 20px #0004;font:14px/1.5 system-ui;padding:15px}header{display:flex;align-items:center;gap:6px}b{color:#64edd4;flex:1;font-size:16px}button{background:#274660;color:white;border:0;border-radius:8px;padding:7px;cursor:pointer}progress{width:100%;accent-color:#48ddba;height:6px}p{margin:9px 0}small{color:#bed6ea;white-space:pre-line}</style><section><header><b>⇈ FirstChat 4.2</b><button id="pause">Pause</button><button id="close">Stop</button></header><progress max="${phrases.length}" value="0"></progress><p role="status"></p><small></small><div><button id="jump" hidden>Jump now</button></div></section>`;
 document.documentElement.append(host);
 const $=s=>root.querySelector(s);
-let stopped=false,paused=false,found=[],done=0,steps=0;
+let stopped=false,paused=false,skipRemaining=false,found=[],done=0,steps=0;
 function stop(){stopped=true;clearInterval(guard);host.remove();delete globalThis.firstChat}
 const guard=setInterval(()=>{if(path()!==thread||!host.isConnected)stop()},400);
 globalThis.firstChat=$('#close').onclick=stop;
 $('#pause').onclick=()=>{paused=!paused;$('#pause').textContent=paused?'Resume':'Pause'};
+$('#jump').onclick=()=>{
+ skipRemaining=true;
+ $('#jump').hidden=true;
+};
 function check(){if(stopped||path()!==thread)throw Error('changed')}
 async function wait(ms){do{await new Promise(r=>setTimeout(r,ms));check();ms=250}while(paused)}
 const fmt=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
 function show(msg){
  check();$('p').textContent=msg;$('progress').value=done;
  const best=rank(found)[0];
- $('small').textContent=done+'/12 সার্চ • '+found.length+' তারিখ পাওয়া গেছে'+(best?'\nসার্চের ফল • '+best.word+'\n'+fmt(best.time):'')+(steps?'\nস্ক্রল ধাপ '+steps:'');
+ $('#jump').hidden=!best||skipRemaining||done>=phrases.length;
+ $('small').textContent=done+'/'+phrases.length+' সার্চ • '+found.length+' তারিখ পাওয়া গেছে'+(best?'\nসার্চের ফল • '+best.word+'\n'+(best.exact?'':'≈ ')+fmt(best.time):'')+(steps?'\nস্ক্রল ধাপ '+steps:'');
 }
-function finish(msg){show(msg);$('#pause').hidden=true;$('#close').textContent='Close'}
+function finish(msg){show(msg);$('#jump').hidden=true;$('#pause').hidden=true;$('#close').textContent='Close'}
 const all=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const rect=e=>e.getBoundingClientRect();
 function visible(e){
@@ -89,7 +116,7 @@ function visibleTimes(word){
   if(!r.height||r.bottom<=b.top||r.top>=b.bottom)continue;
   const label=e.getAttribute('aria-label'),time=parseStamp(label);
   if(time==null)continue;
-  const hit=norm(e.innerText).includes(norm(word))||norm(label.split(' by ').slice(1).join(' ')).includes(norm(word));
+  const hit=norm(e.innerText).includes(norm(word));
   out.push({time,hit,dist:Math.abs((r.top+r.bottom-b.top-b.bottom)/2)})
  }
  return out.sort((a,b)=>Number(b.hit)-Number(a.hit)||a.dist-b.dist)
@@ -134,7 +161,9 @@ async function jump(word,row,expected){
   let consecutive=0,prior=0;
   for(let j=0;j<18;j++){
    await wait(500);
-   const t=visibleTimes(word)[0];if(!t)continue;
+   const times=visibleTimes(word);
+   const exact=times.filter(x=>x.hit).sort((a,b)=>a.time-b.time);
+   const t=exact[0]||times[0];if(!t)continue;
    const diff=(Date.now()-t.time)/86400000;
    if(age&&Math.abs(diff-age)>(age>=365?365:Math.max(9,age*.24)))continue;
    if(expected!=null&&Math.abs(t.time-expected)>86400000)continue;
@@ -195,11 +224,13 @@ async function run(){
  if(!await until(log,15))return finish('পূর্ণ চ্যাট খুলে আবার চালাও।');
  if(!await prepare())return finish('Search in conversation পাওয়া যায়নি। ইংরেজি Messenger ওয়েব প্রয়োজন।');
  for(const word of phrases){
+  if(skipRemaining)break;
   show('সার্চ করছি • '+word);
   const row=await lookup(word);
   if(row){const hit=await jump(word,row);if(hit)found.push(hit)}
   done++;show('তারিখ তুলনা করছি…');await wait(350)
  }
+ skipRemaining=true;
  for(const item of rank(found)){
   const row=await lookup(item.word);
   if(row&&await jump(item.word,row,item.time)){
