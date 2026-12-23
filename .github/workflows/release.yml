@@ -1,0 +1,42 @@
+name: Beta release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Reviewed beta tag at the selected main commit
+        required: true
+permissions:
+  contents: read
+jobs:
+  beta:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Verify beta tag and commit
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          test "$TAG" = "v$(node -p 'require("./package.json").version')"
+          test "$(gh api repos/$GITHUB_REPOSITORY/commits/$TAG --jq .sha)" = "$GITHUB_SHA"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium --no-shell
+      - run: npm run verify
+      - name: Publish and compare downloaded files
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --verify-tag --prerelease --notes-file CHANGELOG.md artifacts/*.zip artifacts/*-SHA256.txt
+          gh release download "$TAG" -D downloaded
+          cd downloaded
+          sha256sum -c ../artifacts/*-SHA256.txt

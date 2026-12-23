@@ -1,87 +1,45 @@
-<div align="center">
+![FirstChat](assets/banner.svg)
 
 # FirstChat
 
-**Find the beginning of a long Messenger conversation.**
+Find where your conversation began.
 
-[![MIT License](https://img.shields.io/badge/License-MIT-147D71?style=flat-square)](LICENSE)
-[![Version 4.2.0](https://img.shields.io/badge/Version-v4.2.0-315B9A?style=flat-square)](https://github.com/arafatislam41/FirstChat/releases/tag/v4.2.0)
-[![Download ZIP](https://img.shields.io/badge/Download-ZIP-17683C?style=flat-square&logo=github&logoColor=white)](https://github.com/arafatislam41/FirstChat/archive/refs/tags/v4.2.0.zip)
+[![Version](https://img.shields.io/badge/version-5.0.0--beta.1-126c68)](CHANGELOG.md)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![CI](https://github.com/arafatislam41/FirstChat/actions/workflows/ci.yml/badge.svg?branch=development%2Fv5)](https://github.com/arafatislam41/FirstChat/actions)
+[![Release](https://img.shields.io/github/v/release/arafatislam41/FirstChat?include_prereleases)](https://github.com/arafatislam41/FirstChat/releases)
+[![Download ZIP](https://img.shields.io/badge/Download-ZIP-teal)](https://github.com/arafatislam41/FirstChat/releases)
+![Manifest V3](https://img.shields.io/badge/Chrome-MV3-16415a)
 
-Desktop Chrome · Manifest V3 · [বাংলা নির্দেশিকা](README.txt)
+[বাংলা নির্দেশিকা](README.bn.md) · [Install](README.txt) · [Troubleshooting](SUPPORT.md)
 
-</div>
+FirstChat searches one open Messenger conversation, checks matching dates and tries to scroll toward the earliest history available in this browser. This desktop Chrome beta uses synthetic test pages. Live Facebook and Messenger layouts remain unverified.
 
-FirstChat searches the open chat for familiar greetings, compares the dates of matching messages, then scrolls up from the earliest dated result it can verify. One click starts the search. You don’t need to remember your first message.
+## Install and use
 
-## FirstChat in action
+Download the named FirstChat beta ZIP under Releases when available. Extract it to a permanent folder on Windows. At `chrome://extensions`, enable Developer mode, choose **Load unpacked** and select the folder containing manifest.json. Pin FirstChat and refresh Messenger. Developers should load **dist** after building. The legacy/v4.2 folder contains the historical v4.2 extension for reference.
 
-<img align="right" src="./firstchat-panel.svg" alt="FirstChat 4.1 Bengali panel showing 12 completed searches, 10 dates found and 15 scroll steps. Timestamps are hidden." width="365">
+Open a full conversation in a wide English desktop layout. Click FirstChat once. Keep the tab visible and avoid changing search or scrolling during navigation. Pause and resume as needed. Jump now skips remaining searches after a usable result. Stop or click the icon again to end the run.
 
-**1. Search the conversation**  
-FirstChat checks 48 phrases in 16 groups. It tries one phrase from each group before searching alternative spellings.
+- **Smart** starts automatically and can stop when new results no longer improve the date.
+- **Quick** uses a small selection of common greetings.
+- **Deep** tries the enabled dictionary within safety limits.
+- **Target date** uses a requested day as a navigation goal. Exact arrival is not guaranteed.
 
-**2. Compare dates**  
-Several matches can share the same “1y” label. FirstChat opens the last available result for each greeting and reads the date in the chat.
+Open extension options to adjust language, theme, search categories, custom terms or progress retention. To update, replace files in the same folder, reload the extension and refresh the chat. GitHub builds require manual updates.
 
-**3. Scroll to the start**  
-It returns to the earliest dated match and scrolls up. The panel shows progress, the best match and the scroll count.
+## Synthetic browser preview
 
-<br clear="right">
+![Completed synthetic navigation](assets/completed.png)
 
-*Live screenshot from v4.1 with timestamps hidden. The current version checks 48 phrases.*
-
-## Search phrases
-
-| Group | Examples |
-| --- | --- |
-| Greetings | আসসালামু আলাইকুম · Assalamualaikum · Assalam Alaikum |
-| Replies | ওয়ালাইকুম সালাম · Walaikum Assalam · Walaikum Salam |
-| Morning | Good Morning · Goodmorning · Gud Morning |
-| Night | গুড নাইট · গুডনাইট · শুভ রাত্রি |
-| Farewells | Allah Hafez · Allah Hafiz · Allah Hafej |
-| Everyday questions | কেমন আছো · Kemon aso · Ki korcho |
-
-[See all phrases in first.js](first.js). Case and extra spaces are ignored when removing duplicate queries. The groups include spelling variants and related expressions.
-
-## Install in Chrome
-
-1. [Download FirstChat v4.2.0](https://github.com/arafatislam41/FirstChat/archive/refs/tags/v4.2.0.zip) and extract the ZIP to a folder you’ll keep.
-2. Open `chrome://extensions/` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose the folder containing `manifest.json`.
-4. Pin **FirstChat** to the toolbar and refresh any open Messenger tabs.
-
-**To update**, replace the files in the same folder, click **Reload** on the extension card and refresh Messenger.
-
-## Start a search
-
-Open a full conversation in [Facebook Messages](https://www.facebook.com/messages/) and click the **FirstChat** toolbar icon. Use the English Messenger interface in a wide desktop window. The progress panel is in Bengali.
-
-**Full search** runs automatically. With 48 phrases, it can take several minutes. **Jump now** appears after the first dated match. It finishes the current query and skips the remaining phrases, so you may miss an earlier match. A **≈** marks a nearby timestamp.
-
-Keep the tab in front and let FirstChat control search and scrolling. **Pause** and **Resume** let you interrupt a run. Click **Stop** or the toolbar icon again to close the panel. Switching conversations or refreshing the tab ends the run.
+[Light](assets/light.png) · [Dark](assets/dark.png) · [Compact](assets/compact.png) · [Settings](assets/settings.png)
 
 ## Understanding the result
 
-| What you see | What it means |
-| --- | --- |
-| Start of visible history | FirstChat found a stable profile image, encryption notice and dated message near the top. Earlier history may exist on another device. |
-| No dated match | None of the phrases produced a usable date. You can change the phrases in [first.js](first.js) and reload the extension. |
-| Loading stopped | Older messages stopped appearing before FirstChat could verify the start. Check your connection and try again. |
-| Search unavailable | Open the full desktop chat and check that **Conversation information → Search** is available in English. |
+A stable top with supporting context can indicate the beginning of available history. A possible beginning or stall means evidence was insufficient. Missing synchronization, deleted messages, virtual lists, date ambiguity and interface changes can limit results. The extension cannot recover inaccessible history.
 
-Messenger can limit search results or show only part of a conversation. FirstChat may use a nearby timestamp when an exact match is unavailable. It cannot recover deleted messages or restore unsynced history.
+## Permissions and development
 
-## Privacy and permissions
+activeTab grants temporary access, scripting runs local code and storage holds preferences and optional progress. Search phrases go to Messenger. [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Test scope and roadmap](docs/TESTING.md)
 
-FirstChat uses [two Chrome permissions](manifest.json). `activeTab` grants temporary access to the tab you select. `scripting` runs the search and scroll controls there.
-
-Message text and timestamps are processed in the tab. Search terms go into Messenger’s own search box. FirstChat does not save transcripts, send messages, collect analytics or contact a separate server.
-
-[Report an issue](https://github.com/arafatislam41/FirstChat/issues) with your Chrome version, Messenger language and the step that failed. Remove names, conversation links and message text from screenshots.
-
-## License
-
-[MIT License](LICENSE) · Copyright © 2026 arafatislam41
-
-FirstChat is an independent project and is not affiliated with Meta.
+Developed by Md. Arafat Islam. [MIT](LICENSE) © 2026 arafatislam41. Independent of Meta.
