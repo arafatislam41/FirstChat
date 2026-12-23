@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "version": "__VERSION__",
+  "name": "FirstChat",
+  "description": "Navigate toward the earliest Messenger history available to this browser.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "action": {
+    "default_title": "FirstChat — Find where your conversation began",
+    "default_icon": {
+      "16": "assets/icons/icon-16.png",
+      "32": "assets/icons/icon-32.png",
+      "48": "assets/icons/icon-48.png",
+      "128": "assets/icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "settings.html",
+  "icons": {
+    "16": "assets/icons/icon-16.png",
+    "32": "assets/icons/icon-32.png",
+    "48": "assets/icons/icon-48.png",
+    "128": "assets/icons/icon-128.png"
+  }
+}
