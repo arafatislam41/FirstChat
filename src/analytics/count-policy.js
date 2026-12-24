@@ -12,6 +12,7 @@ export const MESSAGE_KINDS = Object.freeze([
   'sticker',
   'gif',
   'link',
+  'reel',
   'attachment',
   'file',
   'unknown',
@@ -83,6 +84,14 @@ export function stableMessageIdentity(record = {}) {
   return typeof identity === 'string' || Number.isSafeInteger(identity) ? String(identity) : null;
 }
 
+export function isReelLink(value) {
+  return (
+    typeof value === 'string' &&
+    /^https?:\/\/(?:[a-z0-9-]+\.)*(?:facebook\.com|instagram\.com)\/(?:share\/r|reels?)\/[a-z0-9_-]+/i.test(
+      value,
+    )
+  );
+}
 function collection(value) {
   return Array.isArray(value) && value.length > 0;
 }
@@ -119,6 +128,21 @@ export function classifyMessageRecord(record = {}) {
   if (['typing', 'separator', 'timestamp'].some((token) => type.includes(token)))
     return { countable: false, eventKind: 'system' };
 
+  const url =
+    record.share?.link ??
+    record.share?.url ??
+    (typeof record.share === 'string' ? record.share : undefined);
+  const text = typeof record.content === 'string' ? record.content.trim() : '';
+  const plainLink = /^https?:\/\/[^\s]+$/i.test(text);
+  if (
+    type === 'reel' ||
+    type === 'reels' ||
+    record.reel ||
+    isReelLink(url) ||
+    (plainLink && isReelLink(text))
+  )
+    return { countable: true, kind: 'reel' };
+  if (type === 'link' || url || plainLink) return { countable: true, kind: 'link' };
   const kind =
     collection(record.audio_files) || collection(record.audioFiles)
       ? 'voice'

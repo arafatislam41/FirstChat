@@ -1,4 +1,5 @@
 import { MessageAggregator } from '../analytics/aggregator.js';
+import { isReelLink } from '../analytics/count-policy.js';
 import { RunContext } from '../core/cancellation.js';
 import { parseTimestampEvidence } from '../core/date-evidence.js';
 
@@ -23,47 +24,77 @@ export function readBatch(log) {
       !n.closest('[aria-hidden=true],[role=separator],[role=progressbar]') &&
       n.getClientRects().length,
   );
-  // Messenger can render a keyboard-accessible button beside each ID-bearing bubble.
-  // Pick one representation per window, never sum parallel collections.
-  const accessible = rows.filter((n) => n.matches?.(messageLabel) || n.querySelector(messageLabel));
-  const parallel = accessible.some((n) => n.matches?.('[aria-label^="Enter, Message sent "]'));
-  return (parallel ? accessible : rows).map((row) => {
-    const labelled = row.matches?.(messageLabel) ? row : row.querySelector(messageLabel) || row;
-    const node = parallel ? messageContainer(labelled, log) : row;
-    const label = labelled.getAttribute('aria-label') || '';
-    const sender =
-      node.getAttribute('data-sender') ||
-      label.match(/^(?:Enter,\s*)?Message sent [^\n]*? by ([^:\n]{1,100})(?::|$)/i)?.[1]?.trim();
-    const time = node.querySelector('time[datetime]')?.dateTime || label.split(/ by /i, 1)[0];
-    const timestamp = parseTimestampEvidence(time)?.timestamp;
-    const type =
-      node.getAttribute('data-message-type') ||
-      (node.querySelector('video')
-        ? 'video'
-        : node.querySelector('audio')
-          ? 'audio'
-          : node.querySelector('img[alt="Sticker"]')
-            ? 'sticker'
-            : node.querySelector('img[alt="Photo"]')
-              ? 'photo'
-              : 'text');
-    return {
-      id: node.getAttribute('data-message-id') || undefined,
-      sender:
-        node.getAttribute('data-is-self') === 'true' || /^(you|আপনি)$/i.test(sender || '')
-          ? 'You'
-          : sender,
-      timestamp,
-      type,
-      ...{
-        photo: { photos: [{}] },
-        video: { videos: [{}] },
-        audio: { audio_files: [{}] },
-        sticker: { sticker: {} },
-      }[type],
-      content: node.innerText || label.match(/ by [^:\n]+:\s*([\s\S]*)/i)?.[1] || undefined,
-    };
-  });
+  // Pair accessibility controls only with their own bubble. An adjacent
+  // unlabelled photo or shared post is still a separate message.
+  const pairs = new Map();
+  const mounted = new Set(rows);
+  for (const row of rows) {
+    if (!row.matches?.(messageLabel)) continue;
+    const bubble = messageContainer(row, log);
+    if (bubble !== row && mounted.has(bubble)) pairs.set(bubble, row);
+  }
+  const paired = new Set(pairs.values());
+  return rows
+    .filter((n) => !paired.has(n))
+    .map((node) => {
+      const labelled =
+        pairs.get(node) ||
+        (node.matches?.(messageLabel) ? node : node.querySelector(messageLabel) || node);
+      const label = labelled.getAttribute('aria-label') || '';
+      const sender =
+        node.getAttribute('data-sender') ||
+        label.match(/^(?:Enter,\s*)?Message sent [^\n]*? by ([^:\n]{1,100})(?::|$)/i)?.[1]?.trim();
+      const time = node.querySelector('time[datetime]')?.dateTime || label.split(/ by /i, 1)[0];
+      const timestamp = parseTimestampEvidence(time)?.timestamp;
+      const links = [
+        ...(node.matches?.('a[href]') ? [node] : []),
+        ...Array.from(node.querySelectorAll?.('a[href]') || []),
+      ]
+        .filter((a) => !a.closest('[aria-hidden=true]'))
+        .map((a) => a.getAttribute('href') || '');
+      const reel = links.some((x) => isReelLink(x) || /^\/(?:share\/r|reels?)\/[\w-]+/i.test(x));
+      const link = links.some(
+        (x) =>
+          /^https?:\/\//i.test(x) &&
+          !/^https?:\/\/(?:\w+\.)?facebook\.com\/(?:photo|messages|profile\.php|people)(?:[.?/]|$)/i.test(
+            x,
+          ),
+      );
+      const type = reel
+        ? 'reel'
+        : node.getAttribute('data-message-type') ||
+          (link
+            ? 'link'
+            : node.querySelector('video')
+              ? 'video'
+              : node.querySelector('audio')
+                ? 'audio'
+                : node.querySelector('img[alt="Sticker"]')
+                  ? 'sticker'
+                  : node.querySelector(
+                        'img[alt="Photo" i],img[alt="ছবি"],img[alt^="May be an image" i],a[href*="/photo"] img',
+                      )
+                    ? 'photo'
+                    : 'text');
+      return {
+        id: node.getAttribute('data-message-id') || undefined,
+        sender:
+          node.getAttribute('data-is-self') === 'true' || /^(you|আপনি)$/i.test(sender || '')
+            ? 'You'
+            : sender,
+        timestamp,
+        type,
+        ...{
+          link: { share: {} },
+          reel: { reel: true },
+          photo: { photos: [{}] },
+          video: { videos: [{}] },
+          audio: { audio_files: [{}] },
+          sticker: { sticker: {} },
+        }[type],
+        content: node.innerText || label.match(/ by [^:\n]+:\s*([\s\S]*)/i)?.[1] || undefined,
+      };
+    });
 }
 // Keep only the preceding window. Equal text within a single window remains distinct.
 export function overlap(previous, current) {

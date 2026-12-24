@@ -69,14 +69,14 @@ export class MessageAggregator {
       this.duplicates += 1;
       return { accepted: false, duplicate: true };
     }
-    if (identity && this.identities.size < this.maxIdentities) this.identities.add(identity);
-    else if (identity) this.identityLimitReached = true;
-
     const classification = classifyMessageRecord(record);
     if (!classification.countable) {
       increment(this.eventCounts, classification.eventKind);
       return { accepted: false, eventKind: classification.eventKind };
     }
+
+    if (identity && this.identities.size < this.maxIdentities) this.identities.add(identity);
+    else if (identity) this.identityLimitReached = true;
 
     this.totalMessages += 1;
     increment(this.typeCounts, classification.kind);

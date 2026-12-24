@@ -11,7 +11,7 @@
     "package": "npm run build && node scripts/package.js",
     "verify": "npm run lint && npm test && npm run package && npm run test:e2e && npm run test:performance",
     "test:integration": "node --test tests/integration/*.test.js",
-    "test:e2e": "node tests/browser/smoke.js",
+    "test:e2e": "node tests/browser/smoke.js && node tests/browser/media.js",
     "format": "prettier --write \"src/**/*.js\" \"tests/**/*.js\" \"scripts/**/*.js\""
   },
   "engines": {
