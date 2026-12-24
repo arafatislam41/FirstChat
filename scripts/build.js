@@ -12,6 +12,7 @@ const manifest = {
   },
 };
 mkdirSync('dist/assets/icons', { recursive: true });
+write('dist/THIRD-PARTY.txt', read('node_modules/@streamparser/json/LICENSE'));
 write('dist/manifest.json', JSON.stringify(manifest, null, 2));
 for (const size of [16, 32, 48, 128])
   write(
@@ -24,14 +25,17 @@ for (const file of [
   'PRIVACY.md',
   'CHANGELOG.md',
   'src/ui/settings.html',
+  'src/ui/stats.html',
   'assets/logo.svg',
 ])
-  write('dist/' + (file.startsWith('src/') ? 'settings.html' : file), read(file));
+  write('dist/' + (file.startsWith('src/') ? file.split('/').at(-1) : file), read(file));
 await build({
   entryPoints: {
     background: 'src/background/service-worker.js',
     content: 'src/content/bootstrap.js',
     settings: 'src/ui/settings.js',
+    stats: 'src/ui/stats.js',
+    'analytics-worker': 'src/analytics/offline-worker.js',
   },
   outdir: 'dist',
   bundle: true,

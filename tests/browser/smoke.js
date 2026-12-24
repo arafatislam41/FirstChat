@@ -87,61 +87,123 @@ try {
   await settings.waitForFunction(() => document.querySelector('#theme').value === 'dark');
   await settings.click('#reset-settings');
   await settings.waitForFunction(() => document.querySelector('#theme').value === 'system');
+  await settings.selectOption('#searchMode', 'quick');
+  await settings.locator('#categories input[value="salam-bn"]').check();
+  await settings.locator('button[type=submit]').click();
+  await settings.waitForFunction(() => document.querySelector('#status').textContent.includes('saved'));
   await settings.close();
   await page.goto('https://www.messenger.com/t/synthetic');
   console.log('Installed', await browser.browser().version(), pkg.version);
+  const click = async (id) => {
+    for (let i = 0; i < 40; i++) {
+      if (await control(id, true)) return;
+      await page.waitForTimeout(100);
+    }
+    throw Error('Missing button ' + id + ' ' + (await control('status')));
+  };
+  const launch = async () => {
+    await action();
+    await page.locator('[data-firstchat-panel]').waitFor({ timeout: 5000 });
+  };
+  await launch();
   await action();
-  await page.waitForFunction(() => window.queries.length > 0, null, { timeout: 8000 });
-  console.log('Search started');
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('[data-firstchat-panel]').count(), 1);
+  assert.deepEqual(await page.evaluate(() => queries), []);
   await page.screenshot({ path: 'artifacts/light.png' });
-  assert(await control('pause', true));
-  assert(await control('minimize', true));
+  await click('minimize');
   await page.screenshot({ path: 'artifacts/compact.png' });
-  assert(await control('restore', true));
-  await page.waitForTimeout(500);
+  await click('restore');
+  await click('counter');
+  await click('live');
+  await page.waitForTimeout(350);
+  console.log('Loaded count', await control('details'));
+  assert.match(await control('details'), /1|১/);
+  assert.deepEqual(await page.evaluate(() => queries), []);
+  const openReport = page.context().waitForEvent('page', { timeout: 6000 });
+  await click('view-details');
+  const report = await openReport;
+  await report.waitForLoadState();
+  await report.waitForTimeout(450);
+  console.log('Report', await report.locator('#status').innerText());
+  assert.match(await report.locator('#content').innerText(), /1/);
+  const payload = {
+    thread_path: 'synthetic',
+    messages: Array.from({ length: 40 }, (_, i) => ({
+      id: i + 1,
+      sender_name: i % 3 ? 'Test A' : 'Test B',
+      content: 'synthetic-only',
+      timestamp_ms: Date.UTC(2022, 0, i + 1, i % 24),
+    })),
+  };
+  await report.locator('#offline-files').setInputFiles({
+    name: 'message_1.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(payload)),
+  });
+  await report.waitForFunction(
+    () => document.querySelector('#content')?.innerText.includes('40'),
+    null,
+    { timeout: 6000 },
+  );
+  assert(!(await report.locator('body').innerText()).includes('synthetic-only'));
+  await report.screenshot({ path: 'artifacts/statistics.png', fullPage: true });
+  await report.close();
+  await page.bringToFront();
+  await click('back-task');
+  await click('counter');
+  await click('full');
+  await page.waitForTimeout(2100);
+  assert.match(await control('details'), /1|১/);
+  assert.deepEqual(await page.evaluate(() => queries), []);
+  await click('stop');
+  await click('back-task');
+  await click('find');
+  await page.waitForFunction(() => queries.length === 1, null, { timeout: 5000 });
+  await click('pause');
+  await page.waitForTimeout(800);
   assert.equal(await page.evaluate(() => queries.length), 1);
-  assert(await control('pause', true));
-  await action();
-  const count = await page.evaluate(() => queries.length);
-  await page.waitForTimeout(1200);
-  assert.equal(await page.evaluate(() => queries.length), count);
-  assert.equal(await page.locator('[contenteditable]').innerText(), '');
+  await click('pause');
+  await click('stop');
+  await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(() => queries.length), 1);
+  await page.reload();
   await page.setViewportSize({ width: 960, height: 690 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await action();
-  await page.waitForFunction((n) => queries.length > n, count, { timeout: 8000 });
+  await launch();
   await page.screenshot({ path: 'artifacts/dark.png' });
+  await click('find');
+  await page.waitForFunction(() => queries.length === 1, null, { timeout: 5000 });
   await page.evaluate(() => history.pushState({}, '', '/t/other'));
-  await page.waitForTimeout(800);
-  const stopped = await page.evaluate(() => queries.length);
-  await page.waitForTimeout(2200);
-  assert.equal(await page.evaluate(() => queries.length), stopped);
+  await page.waitForTimeout(850);
+  assert.equal(await page.locator('[data-firstchat-panel]').count(), 0);
+  assert.equal(await page.evaluate(() => queries.length), 1);
   await page.goto('https://www.messenger.com/t/synthetic');
-  await action();
-  let jumped = false;
-  for (let i = 0; i < 70; i++) {
-    if (await control('jump', true)) {
-      jumped = true;
-      break;
-    }
-    await page.waitForTimeout(250);
-  }
-  console.log('Jump', await control('phase'), await control('status'));
-  for (let i = 0; i < 100; i++) {
+  await launch();
+  await click('find');
+  for (let i = 0; i < 150; i++) {
+    const phase = await control('phase');
     if (
-      (await control('start', false)) &&
-      !/SCROLLING|SEARCHING|VERIFYING|LOADING|RANKING|PREPARING|INITIALIZING/.test(
-        await control('phase'),
+      /EARLIEST_ACCESSIBLE_MESSAGE|FIRST_MESSAGE_VERIFIED|STALLED|ERROR|HISTORY_UNAVAILABLE|PARTIAL_RESULT|COMPLETED|BEGINNING_OF_AVAILABLE_HISTORY/.test(
+        phase,
       )
     )
       break;
     await page.waitForTimeout(250);
   }
-  assert(jumped);
-  assert.equal(await control('phase'), 'BEGINNING_OF_AVAILABLE_HISTORY');
-  console.log('Result', await control('phase'), await control('status'));
+  console.log(
+    'Result',
+    await control('phase'),
+    await control('status'),
+    await page.evaluate(() => queries.length),
+  );
+  assert.match(
+    await control('phase'),
+    /EARLIEST_ACCESSIBLE_MESSAGE|FIRST_MESSAGE_VERIFIED|COMPLETED|BEGINNING_OF_AVAILABLE_HISTORY/,
+  );
   await page.screenshot({ path: 'artifacts/completed.png' });
   assert.match(await page.locator('[role=log] [aria-label]').first().getAttribute('aria-label'), /2021/);
+  assert.equal(await page.locator('[contenteditable]').innerText(), '');
   assert.deepEqual(errors, []);
   console.log('Toolbar, settings, search, cancellation, route change passed');
 } finally {

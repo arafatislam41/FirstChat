@@ -95,6 +95,6 @@ for (const [key, value, expected] of [
   ['customKeywords', ['a', 'x\ny', 'valid', 'valid'], ['valid']],
   ['panelPosition', { left: Infinity, top: 2 }, null],
   ['autoResume', 'yes', false],
-  ['searchMode', 'bad', 'smart'],
+  ['searchMode', 'bad', 'exhaustive'],
 ])
   test('sanitize ' + key, () => assert.deepEqual(sanitize({ [key]: value })[key], expected));

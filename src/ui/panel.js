@@ -2,30 +2,44 @@ import { APP } from '../shared/config.js';
 
 const COPY = Object.freeze({
   bn: {
-    ready: 'একটি Messenger চ্যাট খুলে শুরু করুন',
-    start: 'শুরু',
-    pause: 'বিরতি',
-    resume: 'চালু',
-    stop: 'বন্ধ',
-    jump: 'এখনই যান',
+    ready: 'কোনো কাজ নির্বাচন করুন',
+    find: 'প্রথম বার্তা খুঁজুন',
+    counter: 'বার্তা গণনা',
+    stats: 'কথোপকথনের পরিসংখ্যান',
+    date: 'তারিখে যান',
     settings: 'সেটিংস',
-    candidates: 'যাচাইকৃত ফল',
-    working: 'কাজ চলছে',
+    resume: 'আগের কাজ চালান',
+    live: 'লাইভ গণনা',
+    full: 'সম্পূর্ণ ইতিহাস',
+    offline: 'অফলাইন JSON',
+    pause: 'বিরতি',
+    resumeTask: 'চালু',
+    stop: 'বন্ধ',
+    retry: 'আবার চেষ্টা',
+    skip: 'এই শব্দটি বাদ দিন',
+    back: 'ফিরে যান',
+    close: 'বন্ধ করুন',
     minimized: 'FirstChat খুলুন',
-    steps: 'স্ক্রল ধাপ',
   },
   en: {
-    ready: 'Open a Messenger conversation and start',
-    start: 'Start',
-    pause: 'Pause',
-    resume: 'Resume',
-    stop: 'Stop',
-    jump: 'Jump now',
+    ready: 'Choose an action',
+    find: 'Find first message',
+    counter: 'Message counter',
+    stats: 'Conversation statistics',
+    date: 'Jump to date',
     settings: 'Settings',
-    candidates: 'Verified candidates',
-    working: 'Working',
+    resume: 'Resume previous session',
+    live: 'Live count',
+    full: 'Full history scan',
+    offline: 'Offline JSON',
+    pause: 'Pause',
+    resumeTask: 'Resume',
+    stop: 'Stop',
+    retry: 'Retry',
+    skip: 'Skip keyword',
+    back: 'Back',
+    close: 'Close',
     minimized: 'Open FirstChat',
-    steps: 'scroll steps',
   },
 });
 
@@ -36,135 +50,178 @@ export function clampPanelPosition(position, viewport, size) {
     top: Math.max(0, Math.min(viewport.height - size.height, Math.round(position.top))),
   };
 }
-
+export function normalizeTargetDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/u.test(String(value || '')) ? String(value).replaceAll('-', '_') : null;
+}
 export function panelProgress(data = {}) {
   const total = Math.max(0, Number(data.total) || 0);
   const completed = Math.max(0, Math.min(total, Number(data.completed) || 0));
   return { total, completed, value: total ? completed : 0 };
 }
+export function formatElapsed(value) {
+  const seconds = Math.max(0, Math.floor(Number(value) / 1000 || 0));
+  return `${seconds >= 3600 ? `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:` : ''}${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
 
 export class Panel {
-  constructor(settings, callbacks = {}) {
-    this.settings = settings || {};
+  constructor(settings = {}, callbacks = {}) {
+    this.settings = settings;
     this.callbacks = callbacks;
-    this.language = this.settings.language === 'en' ? 'en' : 'bn';
+    this.language = settings.language === 'en' ? 'en' : 'bn';
     this.words = COPY[this.language];
-    this.minimized = Boolean(this.settings.compact);
+    this.data = {};
+    this.view = 'home';
+    this.minimized = Boolean(settings.compact);
     this.host = document.createElement('aside');
     this.host.dataset.firstchatPanel = 'true';
-    this.host.setAttribute('aria-label', 'FirstChat');
+    this.host.setAttribute('aria-label', 'FirstChat Messenger Tools');
     this.host.style.cssText =
       'all:initial!important;position:fixed!important;z-index:2147483647!important;left:16px!important;bottom:16px!important;';
     this.root = this.host.attachShadow({ mode: 'closed' });
     this.render();
     document.documentElement.append(this.host);
     this.restorePosition();
-    this.setMinimized(this.minimized);
+    this.setMinimized(this.minimized, false);
     this.enableDrag();
   }
   render() {
     const w = this.words;
-    this.root.innerHTML = `<style>:host{all:initial}*{box-sizing:border-box}section{width:min(340px,calc(100vw - 32px));padding:14px;border:1px solid var(--fc-border);border-radius:14px;background:var(--fc-bg);color:var(--fc-fg);box-shadow:0 10px 30px #0007;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}section[data-theme="light"]{--fc-bg:#f7fcff;--fc-fg:#102534;--fc-muted:#476878;--fc-border:#8db9c9;--fc-button:#28647c}section[data-theme="dark"]{--fc-bg:#102534;--fc-fg:#ecf8fc;--fc-muted:#b8d2df;--fc-border:#2e5a71;--fc-button:#28536a}section[data-theme="system"]{--fc-bg:#102534;--fc-fg:#ecf8fc;--fc-muted:#b8d2df;--fc-border:#2e5a71;--fc-button:#28536a}@media(prefers-color-scheme:light){section[data-theme="system"]{--fc-bg:#f7fcff;--fc-fg:#102534;--fc-muted:#476878;--fc-border:#8db9c9;--fc-button:#28647c}}header{display:flex;align-items:center;gap:8px;cursor:grab}h1{font-size:16px;margin:0;color:var(--fc-fg);flex:1}#version{font-size:11px;color:var(--fc-muted)}button{border:0;border-radius:7px;background:var(--fc-button);color:white;padding:7px 9px;cursor:pointer;font:inherit}button:focus-visible{outline:3px solid #6af1db;outline-offset:2px}button[hidden]{display:none}#start{background:#087c70}#stop{background:#79404b}#minimize{padding:3px 7px;background:transparent;color:var(--fc-fg);font-size:18px;line-height:1}progress{width:100%;height:7px;accent-color:#54d5c4;margin:10px 0 5px}p{overflow-wrap:anywhere;margin:5px 0;min-height:40px}.meta{display:flex;justify-content:space-between;gap:8px;color:var(--fc-muted);font-size:12px}.details{display:block;color:var(--fc-muted);white-space:pre-line;overflow-wrap:anywhere}.controls{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.compact{display:none}:host(.minimized) .full{display:none}:host(.minimized) .compact{display:flex;align-items:center;gap:8px}:host(.minimized) section{width:auto;padding:8px 10px}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}</style><section data-theme="${this.settings.theme || 'system'}" role="region" aria-label="FirstChat control panel"><div class="full"><header id="drag-handle"><h1>↟ FirstChat</h1><span id="version">v${APP.version}</span><button id="minimize" aria-label="Minimize">−</button></header><progress id="progress" max="1" value="0" aria-label="Search progress"></progress><div class="meta"><span id="phase">${w.ready}</span><span id="count">0 / 0</span></div><p id="status" role="status" aria-live="polite">${w.ready}</p><small class="details" id="details">${w.candidates}: 0</small><div class="controls"><button id="start">${w.start}</button><button id="pause" hidden>${w.pause}</button><button id="jump" hidden>${w.jump}</button><button id="stop" hidden>${w.stop}</button><button id="copy">${this.language === 'bn' ? 'রিপোর্ট কপি' : 'Copy diagnostics'}</button><button id="settings" aria-label="${w.settings}">⚙</button></div></div><div class="compact"><strong>↟ FirstChat</strong><button id="restore" aria-label="${w.minimized}">+</button></div></section>`;
+    this.root.innerHTML = `<style>:host{all:initial}*{box-sizing:border-box}[hidden]{display:none!important}#shell{width:min(360px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;padding:14px;border:1px solid #2e5a71;border-radius:16px;background:#102534;color:#edf9fc;box-shadow:0 12px 34px #0006;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}#shell[data-theme="light"]{background:#f7fcff;color:#102534;border-color:#8db9c9}header{display:flex;align-items:center;gap:8px;cursor:grab}h1{font-size:17px;margin:0;color:inherit;flex:1}button,input{font:inherit}button{border:0;border-radius:8px;background:#28536a;color:#fff;padding:8px 10px;cursor:pointer;text-align:left}button:focus-visible,input:focus-visible{outline:3px solid #6af1db;outline-offset:2px}#minimize{padding:3px 8px;background:transparent;color:inherit;font-size:18px}.status{display:grid;gap:3px;padding:10px 0;border-bottom:1px solid #2e5a71;margin-bottom:11px}.phase{font-size:12px;color:#b8d2df}#status{margin:0;min-height:20px;overflow-wrap:anywhere}.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.actions button:first-child{grid-column:span 2;background:#087c70}.task-controls{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.danger{background:#854451!important}.secondary{background:transparent;border:1px solid #587b8b;color:inherit}.compact{display:none;align-items:center;gap:8px}.is-minimized .full{display:none}.is-minimized .compact{display:flex}.is-minimized{width:auto!important;padding:8px 10px!important}.counter-grid{display:grid;gap:8px}.date-row{display:flex;gap:7px;margin-top:10px}.date-row input{min-width:0;flex:1;border:1px solid #587b8b;border-radius:7px;padding:7px;background:transparent;color:inherit}.footer{display:flex;gap:7px;margin-top:12px}.footer button{flex:1}@media(prefers-color-scheme:light){#shell[data-theme="system"]{background:#f7fcff;color:#102534;border-color:#8db9c9}#shell[data-theme="system"] .phase{color:#486776}}@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}</style><section id="shell" data-theme="${this.settings.theme || 'system'}" role="region"><div class="full"><header id="drag-handle"><h1>↟ FirstChat · Messenger Tools</h1><span>v${APP.version}</span><button id="minimize" aria-label="Minimize">−</button></header><div class="status"><span id="phase" class="phase">READY</span><p id="status" role="status" aria-live="polite">${w.ready}</p></div><div id="home"><div class="actions"><button id="find">↟ ${w.find}</button><button id="counter">▤ ${w.counter}</button><button id="stats">◔ ${w.stats}</button><button id="date">⌕ ${w.date}</button><button id="settings">⚙ ${w.settings}</button><button id="help">? Help</button></div><div id="date-row" class="date-row" hidden><input id="target-date" type="date"><button id="date-go">Go</button></div><div class="task-controls"><button id="resumeSession" class="secondary">↻ ${w.resume}</button><button id="close" class="secondary">${w.close}</button></div></div><div id="counter-view" hidden><h2>${w.counter}</h2><p class="phase">${this.language === 'bn' ? 'লাইভ গণনা শুধু এখন দেখা বার্তা গণনা করে।' : 'Live count only measures currently visible messages.'}</p><div class="counter-grid"><button id="live">${w.live}</button><button id="full">${w.full}</button><button id="offline">${w.offline}</button></div><div class="footer"><button id="back" class="secondary">← ${w.back}</button></div></div><div id="task-view" hidden><progress id="progress" max="1" value="0"></progress><p id="details" class="phase"></p><div class="task-controls"><button id="pause">${w.pause}</button><button id="retry" hidden>${w.retry}</button><button id="skip" hidden>${w.skip}</button><button id="view-details" class="secondary">View details</button><button id="stop" class="danger">${w.stop}</button></div><div class="footer"><button id="back-task" class="secondary">← ${w.back}</button></div></div></div><div class="compact"><strong>↟ FirstChat</strong><button id="restore" aria-label="${w.minimized}">+</button></div></section>`;
     this.$ = (selector) => this.root.querySelector(selector);
-    this.$('#copy').onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(JSON.stringify(this.report));
-        this.$('#copy').textContent = this.language === 'bn' ? 'কপি হয়েছে' : 'Copied';
-      } catch {
-        this.$('#copy').textContent = this.language === 'bn' ? 'কপি হয়নি' : 'Copy failed';
-      }
+    const call =
+      (name) =>
+      (...args) =>
+        this.callbacks[name]?.(...args);
+    this.$('#find').onclick = () => {
+      this.showTask();
+      call('find')();
     };
-    this.$('#start').addEventListener('click', () => this.callbacks.start?.());
-    this.$('#pause').addEventListener('click', () => this.callbacks.pause?.());
-    this.$('#jump').addEventListener('click', () => this.callbacks.jump?.());
-    this.$('#stop').addEventListener('click', () => this.callbacks.stop?.());
-    this.$('#settings').addEventListener('click', () => this.callbacks.settings?.());
-    this.$('#minimize').addEventListener('click', () => this.setMinimized(true));
-    this.$('#restore').addEventListener('click', () => this.setMinimized(false));
+    this.$('#counter').onclick = () => this.showCounter();
+    this.$('#stats').onclick = call('stats');
+    this.$('#settings').onclick = call('settings');
+    this.$('#help').onclick = call('help');
+    this.$('#resumeSession').onclick = () => {
+      this.showTask();
+      call('resumeSession')();
+    };
+    this.$('#live').onclick = () => {
+      this.showTask();
+      call('live')();
+    };
+    this.$('#full').onclick = () => {
+      this.showTask();
+      call('full')();
+    };
+    this.$('#offline').onclick = call('offline');
+    this.$('#date').onclick = () => {
+      const row = this.$('#date-row');
+      row.hidden = !row.hidden;
+      if (!row.hidden) this.$('#target-date').focus();
+    };
+    this.$('#date-go').onclick = () => {
+      const date = normalizeTargetDate(this.$('#target-date').value);
+      if (date) {
+        this.showTask();
+        call('date')(date);
+      } else this.$('#status').textContent = 'Choose a valid date.';
+    };
+    this.$('#pause').onclick = call('pause');
+    this.$('#retry').onclick = call('retry');
+    this.$('#skip').onclick = call('skip');
+    this.$('#view-details').onclick = call('details');
+    this.$('#stop').onclick = call('stop');
+    this.$('#close').onclick = call('close');
+    this.$('#back').onclick = () => this.showHome();
+    this.$('#back-task').onclick = () => {
+      call('back')();
+      this.showHome();
+    };
+    this.$('#minimize').onclick = () => this.setMinimized(true);
+    this.$('#restore').onclick = () => this.setMinimized(false);
   }
-  setMinimized(value) {
+  showHome() {
+    this.data = {};
+    this.update({ state: 'READY', active: false });
+    this.view = 'home';
+    this.$('#home').hidden = false;
+    this.$('#counter-view').hidden = true;
+    this.$('#task-view').hidden = true;
+  }
+  showCounter() {
+    this.view = 'counter';
+    this.$('#home').hidden = true;
+    this.$('#counter-view').hidden = false;
+    this.$('#task-view').hidden = true;
+  }
+  showTask() {
+    this.view = 'task';
+    this.$('#home').hidden = true;
+    this.$('#counter-view').hidden = true;
+    this.$('#task-view').hidden = false;
+  }
+  setMinimized(value, persist = true) {
     this.minimized = Boolean(value);
     this.host.classList.toggle('minimized', this.minimized);
-    this.callbacks.saveCompact?.(this.minimized);
+    this.$('#shell').classList.toggle('is-minimized', this.minimized);
+    if (persist) this.callbacks.saveCompact?.(this.minimized);
   }
   update(data = {}) {
     this.data = { ...this.data, ...data };
-    data = this.data;
-    const progress = panelProgress(data);
-    this.report = {
-      version: APP.version,
-      mode: this.settings.searchMode,
-      state: data.state,
-      completed: progress.completed,
-      steps: data.steps,
-      candidates: data.candidates,
-    };
-    const bn = this.language === 'bn';
-    const messages = {
-      SEARCHING: 'সার্চ চলছে',
-      LOADING_RESULTS: 'ফল লোড হচ্ছে',
-      VALIDATING_RESULTS: 'ফল যাচাই করছি',
-      VERIFYING_JUMP: 'তারিখ মিলিয়ে দেখছি',
-      RANKING: 'তারিখ তুলনা করছি',
-      PAUSED: 'বিরতি চলছে',
-      SCROLLING: 'পুরোনো বার্তা খুঁজছি',
-      VERIFYING_HISTORY: 'ইতিহাসের শুরু যাচাই করছি',
-      BEGINNING_OF_AVAILABLE_HISTORY: 'এই ব্রাউজারে দেখা ইতিহাসের শুরু পাওয়া গেছে।',
-      POSSIBLE_BEGINNING: 'ইতিহাসের শুরু হতে পারে। নিশ্চিত করা যায়নি।',
-      INCOMPLETE_HISTORY: 'আরও পুরোনো ইতিহাস এখানে দেখা যাচ্ছে না।',
-      SEARCH_FAILED: 'কোনো ফলের তারিখ নিশ্চিত করা যায়নি।',
-      TARGET_REACHED: 'চাওয়া দিনের বার্তা দেখা যাচ্ছে।',
-      NAVIGATION_STALLED: 'আর এগোনো যায়নি।',
-      CANCELLED: 'কাজ বন্ধ হয়েছে।',
-    };
-    if (bn && messages[data.state])
-      data = {
-        ...data,
-        status:
-          messages[data.state] +
-          (['SEARCHING', 'LOADING_RESULTS'].includes(data.state) ? ' • ' + (data.keyword || '') : ''),
-      };
-    const active = Boolean(data.active);
-    const paused = data.state === 'PAUSED';
-    this.$('#progress').max = Math.max(progress.total, 1);
+    const value = this.data;
+    const state = value.active ? value.state : value.category || value.state;
+    const progress = panelProgress(value);
+    const active = Boolean(value.active);
+    const stalled = state === 'STALLED';
+    const paused = state === 'PAUSED';
+    const snapshot = value.snapshot || {};
+    this.$('#phase').textContent = state || (active ? 'RUNNING' : 'READY');
+    this.$('#status').textContent = value.message || value.status || this.words.ready;
+    this.$('#progress').max = Math.max(1, progress.total);
     this.$('#progress').value = progress.value;
-    this.$('#count').textContent = progress.total
-      ? `${progress.completed} / ${progress.total}`
-      : data.steps
-        ? `${data.steps} ${this.words.steps}`
-        : '';
-    this.$('#phase').textContent = data.state || (active ? this.words.working : 'READY');
-    this.$('#status').textContent = data.status || this.words.ready;
-    const earliest = data.earliest?.timestamp
-      ? new Date(data.earliest.timestamp).toLocaleString(
-          bn ? 'bn-BD' : 'en-GB',
-          data.earliest.confidence === 'EXACT'
-            ? { dateStyle: 'medium', timeStyle: 'short' }
-            : { dateStyle: 'medium' },
-        )
-      : '';
-    this.$('#details').textContent =
-      `${this.words.candidates}: ${Number(data.candidates) || 0}${data.results ? `\n${data.results} ${bn ? 'টি ফল দেখা গেছে' : 'results observed'}` : ''}${earliest ? `\n${earliest}` : ''}`;
-    this.$('#start').hidden = active;
-    this.$('#pause').hidden = !active;
-    this.$('#pause').textContent = paused ? this.words.resume : this.words.pause;
-    this.$('#jump').hidden = !active || !(Number(data.candidates) > 0);
-    this.$('#stop').hidden = false;
-    this.$('#stop').textContent = active ? this.words.stop : bn ? 'বন্ধ' : 'Close';
-    this.$('#jump').hidden ||= ![
-      'SEARCHING',
-      'LOADING_RESULTS',
-      'VERIFYING_JUMP',
-      'VALIDATING_RESULTS',
-    ].includes(data.state);
     this.$('#progress').hidden = !active || !progress.total;
+    const total = snapshot.totalMessages ?? value.counts?.total;
+    const count = Number.isFinite(Number(total))
+      ? `${total} messages`
+      : progress.total
+        ? `${progress.completed} / ${progress.total}`
+        : '';
+    const people = Number.isFinite(Number(snapshot.myMessages))
+      ? `You ${snapshot.myMessages} · Other ${snapshot.otherMessages ?? 0}`
+      : '';
+    this.$('#details').textContent = [
+      count,
+      people,
+      value.keyword,
+      value.results ? `${value.results} results` : '',
+      Number.isFinite(Number(value.skipped)) ? `${value.skipped} skipped` : '',
+      snapshot.coverage || '',
+      snapshot.unknownMessages != null ? 'Unknown ' + snapshot.unknownMessages : '',
+      snapshot.totalMessages
+        ? 'You ' +
+          ((snapshot.myMessages / snapshot.totalMessages) * 100).toFixed(1) +
+          '% · Other ' +
+          ((snapshot.otherMessages / snapshot.totalMessages) * 100).toFixed(1) +
+          '%'
+        : '',
+      snapshot.firstTimestamp ? new Date(snapshot.firstTimestamp).toLocaleDateString() : '',
+      value.earliest?.timestamp ? new Date(value.earliest.timestamp).toLocaleDateString() : '',
+      value.steps ? `${value.steps} steps` : '',
+      value.elapsed ? formatElapsed(value.elapsed) : '',
+    ]
+      .filter(Boolean)
+      .join(' • ');
+    this.$('#pause').hidden = !active || stalled;
+    this.$('#pause').textContent = paused ? this.words.resumeTask : this.words.pause;
+    this.$('#retry').hidden = !stalled;
+    this.$('#skip').hidden = !stalled;
+    this.$('#stop').hidden = !active && !stalled;
   }
-  result(result = {}) {
+  result(data = {}) {
     this.update({
+      ...data,
+      state: data.category || data.state,
+      status: data.message || data.status,
       active: false,
-      status: result.message,
-      state: result.category,
-      earliest: result.evidence,
     });
   }
   destroy() {

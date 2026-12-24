@@ -5,10 +5,6 @@ import { StateMachine, STATES } from '../core/state-machine.js';
 import { classifyHistoryBoundary, HISTORY_RESULT } from '../core/history-detector.js';
 import { getCheckpoint, clearCheckpoint, saveCheckpoint } from '../storage/storage-manager.js';
 
-const RUN_TIMEOUT_MS = 25 * 60 * 1000;
-const SMART_MIN_SEARCHES = 24;
-const SMART_STALE_SEARCHES = 18;
-
 export class FirstChatRunner {
   constructor(adapter, options = {}, onUpdate = () => {}) {
     this.adapter = adapter;
@@ -18,6 +14,8 @@ export class FirstChatRunner {
     this.machine = null;
     this.candidates = null;
     this.jumpRequested = false;
+    this.pendingKeywordAction = null;
+    this.skipped = new Set();
   }
   update(payload) {
     this.onUpdate({
@@ -27,7 +25,13 @@ export class FirstChatRunner {
     });
   }
   pause() {
-    if (!this.context || this.machine?.isTerminal() || this.machine?.isPaused()) return;
+    if (
+      this.pendingKeywordAction ||
+      !this.context ||
+      this.machine?.isTerminal() ||
+      this.machine?.isPaused()
+    )
+      return;
     this.context.pause();
     this.machine.pause();
     this.update({ status: 'Paused safely.' });
@@ -40,6 +44,26 @@ export class FirstChatRunner {
   }
   stop() {
     this.context?.cancel('Stopped by the user.');
+  }
+  retry() {
+    this.pendingKeywordAction?.('retry');
+  }
+  skip() {
+    this.pendingKeywordAction?.('skip');
+  }
+  waitForKeywordAction(context) {
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        this.pendingKeywordAction = null;
+        reject(new RunCancelledError('Stopped while a keyword was stalled.'));
+      };
+      this.pendingKeywordAction = (action) => {
+        context.signal.removeEventListener('abort', abort);
+        this.pendingKeywordAction = null;
+        resolve(action);
+      };
+      context.signal.addEventListener('abort', abort, { once: true });
+    });
   }
   requestJump() {
     this.jumpRequested = true;
@@ -59,12 +83,11 @@ export class FirstChatRunner {
     this.machine = new StateMachine((event) => this.update(event));
     const conversationKey = this.adapter.currentConversationKey();
     const plan = createSearchPlan(
-      this.options.searchMode || SEARCH_MODES.SMART,
+      this.options.searchMode || SEARCH_MODES.EXHAUSTIVE,
       this.options.customKeywords || [],
       this.options.enabledCategories || [],
+      this.options.disabledKeywords || [],
     );
-    const deadline = Date.now() + RUN_TIMEOUT_MS;
-    const searchDeadline = deadline - 180000;
     this.target =
       this.options.searchMode === SEARCH_MODES.TARGET_DATE && this.options.targetDate
         ? +new Date(this.options.targetDate + 'T00:00:00')
@@ -77,7 +100,6 @@ export class FirstChatRunner {
       guard();
       if (!this.adapter.isSameConversation(conversationKey))
         throw new RunCancelledError('Conversation changed');
-      if (Date.now() > deadline) throw Error('Time budget reached');
     };
     const wait = ctx.wait.bind(ctx);
     ctx.wait = async (ms) => {
@@ -106,46 +128,51 @@ export class FirstChatRunner {
       if (!(await this.adapter.prepareSearch(this.context, conversationKey)))
         throw new Error('Conversation search is unavailable in this Messenger layout.');
       let completed = 0;
-      let stale = 0;
       let bestTime = Number.POSITIVE_INFINITY;
       let bestIndex = -1;
       const saved = this.options.autoResume ? await getCheckpoint(conversationKey, this.options) : null;
-      if (saved && saved.completed < plan.length) {
+      let incomplete = !!saved;
+      const remember = async (index) =>
+        this.checkpoint(
+          {
+            completed,
+            bestIndex,
+            bestTime: Number.isFinite(bestTime) ? bestTime : null,
+            pendingKeywordIndex: index,
+            skipped: this.skipped.size,
+            candidates: this.candidates
+              .ranked()
+              .map((c) => ({ index: c.planIndex, time: c.evidence.timestamp })),
+          },
+          conversationKey,
+        );
+      if (saved) {
         completed = saved.completed;
-        if (saved.bestIndex != null) {
-          const term = plan[saved.bestIndex];
-          await ctx.wait(0);
-          this.adapter.setSearchValue(this.adapter.findSearchInput(), term.value, ctx, conversationKey);
-          const rows = await this.adapter.loadResults(term.value, ctx);
-          const row = this.adapter.chooseOldestVisibleRow(rows);
-          const restored =
-            row &&
-            (await this.adapter.jumpToRow(
-              term.value,
-              row,
-              ctx,
-              { timestamp: saved.bestTime },
-              conversationKey,
-            ));
-          if (restored) {
-            bestIndex = saved.bestIndex;
-            bestTime = saved.bestTime;
-            this.candidates.add({ ...restored, keyword: term.value, planIndex: bestIndex });
-          } else completed = 0;
-        }
+        for (let n = 0; n < saved.skipped; n++) this.skipped.add(-n - 1);
+        for (const c of saved.candidates)
+          this.candidates.add({
+            fingerprint: 'resume:' + c.index,
+            needsRestore: true,
+            keyword: plan[c.index].value,
+            planIndex: c.index,
+            evidence: { timestamp: c.time, precision: 3, confidence: 'VERIFIED_DATE' },
+          });
+        bestIndex = saved.bestIndex ?? -1;
+        bestTime = saved.bestTime ?? Infinity;
       }
-      for (let index = completed; index < plan.length; index += 1) {
+      if (!plan.length) throw Error('Enable at least one keyword.');
+      if (saved?.pendingKeywordIndex === plan.length) this.machine.transition(STATES.SEARCHING);
+      for (let index = saved?.pendingKeywordIndex ?? 0; index < plan.length; index += 1) {
         await ctx.wait(0);
-        if (this.jumpRequested && this.candidates.size) break;
         const item = plan[index];
+        await remember(index);
+        await ctx.wait(0);
         this.context.throwIfCancelled();
         if (!this.adapter.isSameConversation(conversationKey))
           throw new Error('Conversation changed; FirstChat stopped to protect the current chat.');
-        if (Date.now() > searchDeadline && this.candidates.size) break;
-        if (Date.now() > searchDeadline)
-          throw new Error('Search time budget reached before a verified candidate was found.');
         this.machine.transition(STATES.SEARCHING);
         this.update({
+          state: 'ENTERING_KEYWORD',
           status: `Searching: ${item.value}`,
           keyword: item.value,
           total: plan.length,
@@ -166,71 +193,99 @@ export class FirstChatRunner {
           conversationKey,
         );
         this.machine.transition(STATES.LOADING_RESULTS);
-        const rows = await this.adapter.loadResults(item.value, this.context, (progress) =>
-          this.update({
-            status: `Loading results: ${item.value}`,
-            keyword: item.value,
-            total: plan.length,
-            completed,
-            results: progress.discovered,
-          }),
-        );
-        this.machine.transition(STATES.VALIDATING_RESULTS);
-        const row = this.adapter.chooseOldestVisibleRow(rows);
-        if (row) {
-          this.machine.transition(STATES.VERIFYING_JUMP);
-          const hit = await this.adapter.jumpToRow(
-            item.value,
-            row,
-            this.context,
-            undefined,
-            conversationKey,
-          );
-          if (hit?.evidence?.timestamp)
-            this.candidates.add({
-              fingerprint: hit.fingerprint,
+        let rows;
+        let keywordStatus;
+        while (true) {
+          rows = await this.adapter.loadResults(item.value, this.context, (progress) =>
+            this.update({
+              state: progress.state || 'WAITING_FOR_INITIAL_RESULTS',
+              status: `Loading results: ${item.value}`,
               keyword: item.value,
-              evidence: hit.evidence,
-              exactMatch: hit.exactMatch,
-              planIndex: index,
-            });
+              total: plan.length,
+              completed,
+              results: progress.discovered,
+            }),
+          );
+          keywordStatus = this.adapter.lastLoadStatus || 'STALLED';
+          if (keywordStatus === 'EXHAUSTED' || keywordStatus === 'NO_RESULTS') break;
+          this.machine.transition(STATES.STALLED);
+          ctx.throwIfCancelled();
+          const decision = this.waitForKeywordAction(ctx);
+          this.update({
+            state: 'STALLED',
+            status: `Cannot verify whether older ${item.value} results remain. Retry, Skip keyword, or Stop.`,
+            keyword: item.value,
+            completed,
+            total: plan.length,
+            pendingKeywordIndex: index,
+            controls: ['retry', 'skip', 'stop'],
+          });
+          const action = await decision;
+          await ctx.wait(0);
+          this.context.throwIfCancelled();
+          if (action === 'skip') {
+            this.adapter.pending = null;
+            this.skipped.add(index);
+            keywordStatus = 'SKIPPED';
+            break;
+          }
+          this.machine.transition(STATES.SEARCHING);
+          if (!(await this.adapter.prepareSearch(ctx, conversationKey)))
+            throw Error('Search unavailable');
+          const retryField = this.adapter.findSearchInput();
+          if (retryField.value !== item.value)
+            this.adapter.setSearchValue(retryField, item.value, ctx, conversationKey);
+          this.update({
+            status: `Retrying: ${item.value}`,
+            state: 'RETRYING',
+            keyword: item.value,
+            completed,
+            total: plan.length,
+          });
+          this.machine.transition(STATES.LOADING_RESULTS);
         }
+        this.machine.transition(STATES.VALIDATING_RESULTS);
+        if (keywordStatus === 'SKIPPED') {
+          await remember(index + 1);
+          this.update({ skipped: this.skipped.size });
+          continue;
+        }
+        this.update({ state: keywordStatus === 'EXHAUSTED' ? 'KEYWORD_EXHAUSTED' : 'NO_RESULTS' });
+        const first = this.adapter.chooseOldestVisibleRow(rows);
+        const initial = first && this.adapter.rowEvidence?.(first);
+        const possible = rows.filter((row) => {
+          const e = this.adapter.rowEvidence?.(row);
+          return (
+            row === first || !initial || !e || e.lowerBound == null || e.lowerBound <= initial.upperBound
+          );
+        });
+        if (keywordStatus === 'EXHAUSTED' && !possible.length) incomplete = true;
+        let matched = null;
+        for (const row of possible) {
+          this.machine.transition(STATES.VERIFYING_JUMP);
+          const hit = await this.adapter.jumpToRow(item.value, row, ctx, undefined, conversationKey);
+          if (!hit?.evidence?.timestamp) {
+            incomplete = true;
+            continue;
+          }
+          const score = (t) => (this.target ? Math.abs(t - this.target) : t);
+          if (!matched || score(hit.evidence.timestamp) < score(matched.evidence.timestamp))
+            matched = hit;
+        }
+        if (matched) this.candidates.add({ ...matched, keyword: item.value, planIndex: index });
         completed += 1;
         this.update({ completed, total: plan.length, earliest: this.candidates.best()?.evidence });
         const best = this.candidates.best();
         if (best?.evidence?.timestamp < bestTime) {
           bestTime = best.evidence.timestamp;
-          bestIndex = index;
-          stale = 0;
-        } else stale += 1;
-        await this.checkpoint(
-          {
-            runId,
-            completed,
-            bestIndex,
-            bestTime: Number.isFinite(bestTime) ? bestTime : null,
-            savedAt: Date.now(),
-          },
-          conversationKey,
-        );
-        if (this.jumpRequested && best) break;
-        if (
-          best &&
-          this.options.searchMode === SEARCH_MODES.SMART &&
-          completed >= SMART_MIN_SEARCHES &&
-          stale >= SMART_STALE_SEARCHES
-        ) {
-          this.update({
-            status: 'Smart search stopped after diminishing returns.',
-            total: plan.length,
-            completed,
-            heuristic: true,
-          });
-          break;
+          bestIndex = best.planIndex;
         }
+        await remember(index + 1);
       }
       await ctx.wait(0);
-      const candidates = this.candidates.ranked();
+      const candidates = this.candidates
+        .ranked()
+        .sort((a, b) => a.evidence.timestamp - b.evidence.timestamp);
       if (this.target)
         candidates.sort(
           (a, b) =>
@@ -239,7 +294,7 @@ export class FirstChatRunner {
       if (!candidates.length) {
         this.machine.transition(STATES.FAILED);
         return {
-          category: HISTORY_RESULT.SEARCH_FAILED,
+          category: HISTORY_RESULT.HISTORY_UNAVAILABLE,
           message: 'No usable dated search result was verified.',
         };
       }
@@ -256,7 +311,13 @@ export class FirstChatRunner {
           conversationKey,
         );
         const rows = await this.adapter.loadResults(candidate.keyword, this.context);
-        const row = rows.find((item) => this.adapter.rowFingerprint(item) === candidate.fingerprint);
+        if (this.adapter.lastLoadStatus !== 'EXHAUSTED') {
+          incomplete = true;
+          continue;
+        }
+        const row = candidate.needsRestore
+          ? this.adapter.chooseOldestVisibleRow(rows)
+          : rows.find((item) => this.adapter.rowFingerprint(item) === candidate.fingerprint);
         if (!row) continue;
         this.machine.transition(STATES.VERIFYING_JUMP);
         const hit = await this.adapter.jumpToRow(
@@ -276,10 +337,11 @@ export class FirstChatRunner {
       if (!verified) {
         this.machine.transition(STATES.FAILED);
         return {
-          category: HISTORY_RESULT.SEARCH_FAILED,
+          category: HISTORY_RESULT.HISTORY_UNAVAILABLE,
           message: 'A search result was found but could not be safely revalidated.',
         };
       }
+      await this.adapter.closeSearch?.(ctx, conversationKey);
       this.machine.transition(STATES.SCROLLING);
       const result = await this.scrollToBoundary(verified.evidence);
       if (
@@ -291,7 +353,22 @@ export class FirstChatRunner {
         } catch {
           /* a completed run remains valid if local cleanup fails */
         }
-      return result;
+      if (incomplete || this.skipped.size || verified !== candidates[0])
+        return {
+          ...result,
+          category: 'PARTIAL_RESULT',
+          message: 'Partial search. Some results were skipped or could not be verified.',
+        };
+      return {
+        ...result,
+        category:
+          {
+            BEGINNING_OF_AVAILABLE_HISTORY: 'EARLIEST_ACCESSIBLE_MESSAGE',
+            POSSIBLE_BEGINNING: 'PARTIAL_RESULT',
+            INCOMPLETE_HISTORY: 'HISTORY_UNAVAILABLE',
+            NAVIGATION_STALLED: 'HISTORY_LOADING_STALLED',
+          }[result.category] || result.category,
+      };
     } catch (error) {
       if (error instanceof RunCancelledError) {
         if (!this.machine.isTerminal()) this.machine.transition(STATES.CANCELLED);
@@ -299,7 +376,7 @@ export class FirstChatRunner {
       }
       if (!this.machine.isTerminal()) this.machine.transition(STATES.FAILED);
       return {
-        category: HISTORY_RESULT.NAVIGATION_STALLED,
+        category: HISTORY_RESULT.ERROR,
         message: error?.message || 'FirstChat could not continue safely.',
       };
     }
@@ -347,6 +424,16 @@ export class FirstChatRunner {
       }
       this.machine.transition(STATES.VERIFYING_HISTORY);
       const sample = this.adapter.sampleHistory(container);
+      if (sample.restricted) {
+        this.machine.transition(STATES.INCOMPLETE_HISTORY);
+        return {
+          category: 'HISTORY_UNAVAILABLE',
+          message: 'Messenger indicates restricted or unsynchronized history.',
+          evidence: bestEvidence,
+        };
+      }
+      if (sample.earliestTimestamp?.timestamp < bestEvidence.timestamp)
+        bestEvidence = sample.earliestTimestamp;
       busy = !sample.noLoading;
       delay = busy ? Math.min(delay * 1.5, 2000) : Math.max(350, delay * 0.85);
       const signature = `${Math.round(container.scrollTop)}|${container.scrollHeight}|${sample.earliestTimestamp?.timestamp || ''}|${sample.atBoundary}|${sample.noLoading}`;
@@ -394,7 +481,7 @@ export class FirstChatRunner {
     }
     this.machine.transition(STATES.INCOMPLETE_HISTORY);
     return {
-      category: HISTORY_RESULT.NAVIGATION_STALLED,
+      category: HISTORY_RESULT.HISTORY_LOADING_STALLED,
       message: 'Scrolling stopped at the safety limit without enough boundary evidence.',
     };
   }

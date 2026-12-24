@@ -1,3 +1,4 @@
+import { capture, searchRoot, traverse } from './traverse.js';
 import { normalizeText } from '../shared/config.js';
 import { parseTimestampEvidence } from '../core/date-evidence.js';
 
@@ -14,6 +15,7 @@ export class MessengerAdapter {
   constructor(document = globalThis.document, window = globalThis.window) {
     this.document = document;
     this.window = window;
+    this.lastLoadStatus = 'STALLED';
   }
   all(selector, root = this.document) {
     return [...root.querySelectorAll(selector)];
@@ -128,6 +130,7 @@ export class MessengerAdapter {
         throw Error('Search changed');
     };
     verify();
+    if (value) this.prior = capture(searchRoot(input));
     setter.call(input, value);
     input.dispatchEvent(new this.window.Event('input', { bubbles: true }));
     if (!value) return;
@@ -157,7 +160,8 @@ export class MessengerAdapter {
     if (!field || normalizeText(field.value) !== normalizeText(keyword)) return [];
     const fieldBox = rectangle(field);
     const unique = new Set();
-    for (const abbr of this.all('abbr', field.closest('aside,[role=complementary]') || this.document)) {
+    for (const abbr of this.all('abbr', searchRoot(field))) {
+      if (this.prior?.get(abbr) === normalizeText(abbr.textContent)) continue;
       const row = abbr.closest('[role="button"]');
       if (
         !row ||
@@ -183,12 +187,14 @@ export class MessengerAdapter {
     return [...unique].sort((a, b) => rectangle(a).top - rectangle(b).top);
   }
   rowEvidence(row) {
+    if (row?.nav) return row.evidence;
     return parseTimestampEvidence(row?.querySelector('abbr')?.textContent || '', {
       source: 'search-result-date',
     });
   }
   rowFingerprint(row) {
-    return `${safeText(row).slice(0, 180)}|${row.querySelector('abbr')?.textContent?.trim() || ''}`;
+    if (row?.nav) return row.fingerprint;
+    return `${row.getAttribute?.('data-message-id') ?? ''}|${safeText(row).slice(0, 180)}|${row.querySelector('abbr')?.textContent?.trim() || ''}`;
   }
   chooseOldestVisibleRow(rows) {
     const dated = rows
@@ -229,89 +235,15 @@ export class MessengerAdapter {
     );
   }
   async loadResults(keyword, context, onProgress) {
-    let rows = await this.waitFor(
-      () => (this.resultRows(keyword).length ? this.resultRows(keyword) : null),
-      context,
-      16,
-      250,
+    return traverse(this, keyword, context, onProgress);
+  }
+  closeSearch(context, key) {
+    const input = this.findSearchInput();
+    const close = searchRoot(input)?.querySelector(
+      'button[aria-label="Close search"],[role=button][aria-label="Close search"]',
     );
-    if (!rows) return [];
-    const path = this.currentConversationKey();
-    const fingerprints = new Set();
-    let oldest = null;
-    let stable = 0;
-    let prior = '';
-    let mutations = 0;
-    const observer = this.window.MutationObserver
-      ? new this.window.MutationObserver(() => {
-          mutations += 1;
-        })
-      : null;
-    try {
-      observer?.observe(rows[0].parentElement, { childList: true, subtree: true });
-      for (let round = 0; round < 30; round += 1) {
-        context.throwIfCancelled();
-        rows = this.resultRows(keyword);
-        if (!rows.length) return [];
-        const pane = this.resultPane(rows.at(-1));
-        for (const row of rows) {
-          const fingerprint = this.rowFingerprint(row);
-          if (fingerprints.size < 2048) fingerprints.add(fingerprint);
-          const time = this.rowEvidence(row)?.timestamp;
-          if (
-            Number.isFinite(time) &&
-            (!oldest ||
-              (this.target
-                ? Math.abs(time - this.target) < Math.abs(oldest.time - this.target)
-                : time < oldest.time))
-          )
-            oldest = { fingerprint, time, offset: pane?.scrollTop ?? 0 };
-        }
-        const signature = `${rows.length}|${pane?.scrollHeight || 0}|${this.rowFingerprint(rows[0])}|${this.rowFingerprint(rows.at(-1))}|${mutations}`;
-        onProgress?.({ visible: rows.length, discovered: fingerprints.size, round });
-        stable = signature === prior ? stable + 1 : 0;
-        prior = signature;
-        if (!this.isSameConversation(path)) throw Error('Conversation changed');
-        if (rows[0].parentElement.querySelector('[aria-busy=true],[role=progressbar]')) {
-          stable = 0;
-          await context.wait(600);
-          continue;
-        }
-        if (
-          stable >= (pane ? 5 : 3) &&
-          (!pane || pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 3)
-        )
-          break;
-        if (pane)
-          pane.scrollTop = Math.min(
-            pane.scrollHeight,
-            pane.scrollTop + Math.max(1, pane.clientHeight * 0.9),
-          );
-        await context.wait(pane ? 450 : 300);
-      }
-      const current = this.resultRows(keyword);
-      if (!oldest || current.some((row) => this.rowFingerprint(row) === oldest.fingerprint))
-        return current;
-      const pane = current.length && this.resultPane(current.at(-1));
-      if (!pane) return [];
-      context.throwIfCancelled();
-      pane.scrollTop = oldest.offset;
-      return (
-        (await this.waitFor(
-          () => {
-            const restored = this.resultRows(keyword);
-            return restored.some((row) => this.rowFingerprint(row) === oldest.fingerprint)
-              ? restored
-              : null;
-          },
-          context,
-          8,
-          200,
-        )) ?? []
-      );
-    } finally {
-      observer?.disconnect();
-    }
+    context.throwIfCancelled();
+    if (this.isSameConversation(key) && close && this.isVisible(close)) close.click();
   }
   visibleTimestampEvidence(keyword = '') {
     const log = this.transcript();
@@ -329,15 +261,36 @@ export class MessengerAdapter {
       if (evidence?.precision >= 3 && Number.isFinite(evidence.timestamp))
         output.push({
           evidence,
-          exactMatch: word ? safeText(node).includes(word) : false,
+          exactMatch: word
+            ? safeText(
+                node.matches('time') ? node.closest('[role=row],[data-message-id]') || node : node,
+              ).includes(word)
+            : false,
           distance: Math.abs((box.top + box.bottom - bounds.top - bounds.bottom) / 2),
         });
     }
     return output.sort((a, b) => Number(b.exactMatch) - Number(a.exactMatch) || a.distance - b.distance);
   }
   async jumpToRow(keyword, row, context, expectedEvidence, conversationKey) {
+    if (row.nav) {
+      context.throwIfCancelled();
+      if (
+        !this.isSameConversation(conversationKey) ||
+        (expectedEvidence && row.time !== expectedEvidence.timestamp)
+      )
+        return null;
+      const verified = this.visibleTimestampEvidence(keyword).find(
+        (x) => x.exactMatch && x.evidence.timestamp === row.time,
+      );
+      return verified
+        ? { fingerprint: row.fingerprint, evidence: verified.evidence, exactMatch: true }
+        : null;
+    }
     const fingerprint = this.rowFingerprint(row);
-    const current = this.resultRows(keyword).find((item) => this.rowFingerprint(item) === fingerprint);
+    const matching = this.resultRows(keyword).filter(
+      (item) => this.rowFingerprint(item) === fingerprint,
+    );
+    const current = matching.includes(row) ? row : matching.length === 1 ? matching[0] : null;
     if (!current || !current.isConnected) return null;
     context.throwIfCancelled();
     if (!this.isSameConversation(conversationKey)) throw new Error('Conversation changed before jump.');
@@ -406,12 +359,13 @@ export class MessengerAdapter {
     const top = reverse ? container.clientHeight - container.scrollHeight : 0;
     const messages = this.all(MESSAGE_LABEL, transcript).filter((node) => this.isVisible(node));
     const first = messages.sort((a, b) => rectangle(a).top - rectangle(b).top)[0];
-    const earliestTimestamp = first
+    const stamp = first
       ? parseTimestampEvidence(
           first.getAttribute('datetime') || first.getAttribute('aria-label') || '',
           { source: 'message-accessibility-label' },
         )
       : null;
+    const earliestTimestamp = stamp?.precision >= 3 ? stamp : null;
     const firstTop = rectangle(first || transcript).top;
     const headers = this.all('header,[role=banner],[role=heading],h2,h3,[role=note]', transcript).filter(
       (e) =>
@@ -423,6 +377,10 @@ export class MessengerAdapter {
     const head = headers.map(safeText).join(' ').slice(0, 600);
     return {
       atBoundary: Math.abs(container.scrollTop - top) <= 3,
+      restricted:
+        /missing messages|sync your (?:chat|message)|history (?:is )?unavailable|restore messages|মেসেজ পুনরুদ্ধার/.test(
+          head,
+        ),
       noLoading: !transcript.querySelector('[aria-busy="true"],[role="progressbar"]'),
       earliestTimestamp,
       profileHeader: headers.some(

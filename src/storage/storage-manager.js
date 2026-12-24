@@ -15,7 +15,11 @@ export function sanitize(value = {}) {
   const v = value ?? {},
     p = v.panelPosition;
   return {
-    searchMode: choose(v.searchMode, Object.values(SEARCH_MODES), 'smart'),
+    searchMode: choose(v.searchMode, ['exhaustive', 'deep', 'quick', 'target-date'], 'exhaustive'),
+    disabledKeywords: unique(v.disabledKeywords, (x) => typeof x === 'string' && x.length <= 100).slice(
+      0,
+      1000,
+    ),
     theme: choose(v.theme, ['dark', 'light', 'system'], 'system'),
     language: v.language === 'en' ? 'en' : 'bn',
     targetDate:
@@ -28,7 +32,7 @@ export function sanitize(value = {}) {
     customKeywords: unique(
       v.customKeywords,
       (s) => typeof s === 'string' && s.trim().length >= 2 && s.length <= 100 && !/[\r\n]/.test(s),
-    ).slice(0, 50),
+    ).slice(0, 500),
     enabledCategories: unique(v.enabledCategories, (s) => KEYWORD_GROUPS.some((g) => g.id === s)),
     checkpointRetentionDays: Number.isInteger(v.checkpointRetentionDays)
       ? Math.min(30, Math.max(0, v.checkpointRetentionDays))
@@ -66,9 +70,12 @@ async function keyFor(path) {
   return PREFIX + (await digest(JSON.stringify([globalThis.location?.origin, path])));
 }
 async function planFor(s) {
-  const terms = createSearchPlan(s.searchMode, s.customKeywords, s.enabledCategories).map(
-    (t) => t.normalized,
-  );
+  const terms = createSearchPlan(
+    s.searchMode,
+    s.customKeywords,
+    s.enabledCategories,
+    s.disabledKeywords,
+  ).map((t) => t.normalized);
   return { size: terms.length, id: await digest(JSON.stringify([s.searchMode, s.targetDate, terms])) };
 }
 async function prune(days) {
@@ -96,10 +103,27 @@ export function validateCheckpoint(v, plan) {
     Number.isInteger(v.completed) &&
     v.completed >= 0 &&
     v.completed <= plan.size &&
+    Number.isInteger(v.skipped) &&
+    v.skipped >= 0 &&
+    Number.isInteger(v.pendingKeywordIndex) &&
+    v.pendingKeywordIndex === v.completed + v.skipped &&
+    v.pendingKeywordIndex <= plan.size &&
+    Array.isArray(v.candidates) &&
+    v.candidates.length <= plan.size &&
+    v.candidates.every(
+      (c) =>
+        Number.isInteger(c?.index) &&
+        c.index >= 0 &&
+        c.index < plan.size &&
+        Number.isSafeInteger(c?.time) &&
+        c.time > 0 &&
+        c.time <= Date.now(),
+    ) &&
     ((v.bestIndex == null && v.bestTime == null) ||
       (Number.isInteger(v.bestIndex) &&
         v.bestIndex >= 0 &&
-        v.bestIndex < v.completed &&
+        v.bestIndex <= v.pendingKeywordIndex &&
+        v.bestIndex < plan.size &&
         Number.isSafeInteger(v.bestTime) &&
         v.bestTime > 0 &&
         v.bestTime <= Date.now()))
@@ -113,7 +137,18 @@ export async function getCheckpoint(path, settings) {
     v = (await store().get(key))[key];
   return validateCheckpoint(v, await planFor(s)) ? v : null;
 }
-export async function saveCheckpoint({ conversationKey, completed, bestIndex, bestTime }, settings) {
+export async function saveCheckpoint(
+  {
+    conversationKey,
+    completed,
+    bestIndex,
+    bestTime,
+    skipped = 0,
+    pendingKeywordIndex = completed + skipped,
+    candidates = [],
+  },
+  settings,
+) {
   if (!store() || !conversationKey) return;
   const s = sanitize(settings);
   if (!s.checkpointRetentionDays) return;
@@ -121,6 +156,9 @@ export async function saveCheckpoint({ conversationKey, completed, bestIndex, be
   const v = {
     schema: APP.checkpointSchema,
     plan: plan.id,
+    skipped,
+    pendingKeywordIndex,
+    candidates: candidates.map(({ index, time }) => ({ index, time })),
     completed,
     bestIndex: Number.isInteger(bestIndex) && bestIndex >= 0 ? bestIndex : null,
     bestTime: bestTime ?? null,

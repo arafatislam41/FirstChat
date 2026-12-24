@@ -4,10 +4,11 @@ export const APP = Object.freeze({
   name: 'FirstChat',
   version: packageMetadata.version,
   repository: 'https://github.com/arafatislam41/FirstChat',
-  checkpointSchema: 1,
+  checkpointSchema: 2,
 });
 
 export const SEARCH_MODES = Object.freeze({
+  EXHAUSTIVE: 'exhaustive',
   QUICK: 'quick',
   SMART: 'smart',
   DEEP: 'deep',
@@ -15,7 +16,8 @@ export const SEARCH_MODES = Object.freeze({
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  searchMode: SEARCH_MODES.SMART,
+  disabledKeywords: [],
+  searchMode: SEARCH_MODES.EXHAUSTIVE,
   language: 'bn',
   theme: 'system',
   customKeywords: [],
@@ -426,6 +428,69 @@ export const KEYWORD_GROUPS = Object.freeze(
         'Nice talking to you',
       ],
     ],
+    [
+      'variants',
+      5,
+      [
+        'আসসালামু আলাইকম',
+        'আসসালামু আলায়কুম',
+        'Assalamu Alaikom',
+        'Assalamualikum',
+        'Assalamualaikumm',
+        'Assalamu Walaikum',
+        'Assalamualaekum',
+        'Assalamualaykum',
+        'Salam',
+        'Walaikumassalam',
+        'গুড মর্নিংগ',
+        'সকাল',
+        'Gud mrng',
+        'Good mrng',
+        'GM',
+        'শুভরাত্রি',
+        'ঘুমাও',
+        'ঘুমাবো',
+        'ঘুমাই',
+        'Good n8',
+        'Gud n8',
+        'Gn',
+        'Ghumao',
+        'Ghumabo',
+        'Ghumai',
+        'আল্লাহাফেজ',
+        'আল্লাহ হাফেয',
+        'আল্লাহাফিজ',
+        'Allah Hafeez',
+        'Allah Hafees',
+        'Byee',
+        'কি করেন',
+        'খাইছো',
+        'খেয়েছো',
+        'আছো',
+        'শুনো',
+        'এই',
+        'আচ্ছা',
+        'হুম',
+        'জি',
+        'হ্যাঁ',
+        'Hlw',
+        'Ki koro?',
+        'Ki koren',
+        'Ki kro',
+        'Khaiso',
+        'Khaicho',
+        'Kheyecho',
+        'Acho',
+        'Aso',
+        'Accha',
+        'Acha',
+        'Hmm',
+        'Hum',
+        'Ji',
+        'Okay',
+        'Okk',
+      ],
+    ],
   ].map(([id, tier, phrases]) => Object.freeze({ id, tier, phrases: Object.freeze(phrases) })),
 );
 
@@ -438,16 +503,17 @@ export function normalizeText(value) {
 }
 
 export function createSearchPlan(
-  mode = SEARCH_MODES.SMART,
+  mode = SEARCH_MODES.EXHAUSTIVE,
   customKeywords = [],
   enabledCategories = [],
+  disabledKeywords = [],
 ) {
   const selectedMode = Object.values(SEARCH_MODES).includes(mode) ? mode : SEARCH_MODES.SMART;
   const categorySet = new Set(Array.isArray(enabledCategories) ? enabledCategories.map(String) : []);
   const selectedGroups = KEYWORD_GROUPS.filter(
     (group) => !categorySet.size || categorySet.has(group.id),
   );
-  const seen = new Set();
+  const seen = new Set(disabledKeywords.map(normalizeText));
   const add = (value, tier, group) => {
     const normalized = normalizeText(value);
     if (normalized.length < 2 || seen.has(normalized)) return null;
@@ -462,7 +528,7 @@ export function createSearchPlan(
   const groups =
     selectedMode === SEARCH_MODES.QUICK
       ? selectedGroups.filter((group) => group.tier <= 2)
-      : selectedMode === SEARCH_MODES.DEEP
+      : [SEARCH_MODES.EXHAUSTIVE, SEARCH_MODES.TARGET_DATE, SEARCH_MODES.DEEP].includes(selectedMode)
         ? selectedGroups
         : selectedGroups.filter((group) => group.tier <= 4);
   if (selectedMode === SEARCH_MODES.SMART || selectedMode === SEARCH_MODES.TARGET_DATE) {
@@ -478,5 +544,5 @@ export function createSearchPlan(
       if (entry) entries.push(entry);
     }
   }
-  return entries;
+  return selectedMode === SEARCH_MODES.DEEP ? entries.filter((x) => x.group !== 'variants') : entries;
 }

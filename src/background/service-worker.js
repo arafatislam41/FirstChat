@@ -35,7 +35,40 @@ chrome.action.onClicked.addListener(async (tab) => {
 chrome.runtime.onStartup.addListener(() => {
   getSettings().catch(() => undefined);
 });
-chrome.runtime.onMessage.addListener((message) => {
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id) return;
+  const page = chrome.runtime.getURL('stats.html');
+  if (message?.type === 'firstchat:open-stats' && isConversation(sender.tab?.url)) {
+    const key = 'summary-' + crypto.randomUUID();
+    const open = async () => {
+      if (message.snapshot) await chrome.storage.session.set({ [key]: message.snapshot });
+      await chrome.tabs.create({ url: page + '#' + key });
+    };
+    open().then(
+      () => reply(true),
+      () => reply(false),
+    );
+    return true;
+  }
+  if (message?.type === 'firstchat:clear-stats' && sender.url?.startsWith(chrome.runtime.getURL(''))) {
+    chrome.storage.session.clear().then(
+      () => reply(true),
+      () => reply(false),
+    );
+    return true;
+  }
+  if (message?.type === 'firstchat:get-stats' && sender.url?.startsWith(page + '#summary-')) {
+    const key = sender.url.split('#')[1];
+    chrome.storage.session
+      .get(key)
+      .then(async (data) => {
+        reply(data[key] ?? null);
+        await chrome.storage.session.remove(key);
+      })
+      .catch(() => reply(null));
+    return true;
+  }
+
   if (message?.type === 'firstchat:open-options')
     chrome.runtime.openOptionsPage().catch(() => undefined);
 });

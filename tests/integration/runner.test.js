@@ -33,6 +33,7 @@ class SyntheticMessengerAdapter {
   }
   async loadResults(keyword, _context, onProgress) {
     onProgress?.({ discovered: 1 });
+    this.lastLoadStatus = 'EXHAUSTED';
     return [{ keyword }];
   }
   chooseOldestVisibleRow(rows) {
@@ -81,7 +82,7 @@ test('runner keeps conversation isolation, ranks candidates, and returns verifie
   const adapter = new SyntheticMessengerAdapter();
   const runner = new FirstChatRunner(adapter, { searchMode: 'quick' }, (update) => updates.push(update));
   const result = await runner.run();
-  assert.equal(result.category, HISTORY_RESULT.BEGINNING_OF_AVAILABLE_HISTORY);
+  assert.equal(result.category, HISTORY_RESULT.EARLIEST_ACCESSIBLE_MESSAGE);
   assert.equal(result.confidence, 'high');
   assert.ok(adapter.calls.length > 0);
   assert.ok(updates.some((update) => update.state === 'RANKING'));
@@ -94,4 +95,29 @@ test('cancelling a paused context rejects pending work without a delayed action'
   const waiting = context.wait(1000);
   context.cancel('fixture stop');
   await assert.rejects(waiting, RunCancelledError);
+});
+
+test('a stalled keyword remains pending until an explicit skip', async () => {
+  const adapter = new SyntheticMessengerAdapter();
+  const updates = [];
+  let loads = 0;
+  adapter.loadResults = async (keyword, _context, onProgress) => {
+    loads += 1;
+    onProgress?.({ discovered: 0 });
+    if (loads === 1) {
+      adapter.lastLoadStatus = 'STALLED';
+      return [];
+    }
+    adapter.lastLoadStatus = 'EXHAUSTED';
+    return [{ keyword }];
+  };
+  const runner = new FirstChatRunner(adapter, { searchMode: 'quick' }, (update) => updates.push(update));
+  const pending = runner.run();
+  for (let tick = 0; tick < 20 && !updates.some((update) => update.state === 'STALLED'); tick += 1)
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(loads, 1, 'must not advance while the first keyword is stalled');
+  assert.ok(updates.some((update) => update.state === 'STALLED'));
+  runner.skip();
+  await pending;
+  assert.ok(loads > 1, 'moves to the next keyword only after explicit skip');
 });

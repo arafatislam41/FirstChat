@@ -12,6 +12,7 @@ for (const [name, target, expected] of [
     let bottom = false;
     Object.assign(a, {
       target,
+      resultStatus: () => (pane.scrollTop >= 200 ? 'EXHAUSTED' : null),
       currentConversationKey: () => '/t/test',
       isSameConversation: () => true,
       resultPane: () => pane,

@@ -4,8 +4,8 @@ section,aside{height:72vh;background:white;overflow:auto;padding:16px}input{widt
 [role=button],[aria-label^="Message sent"]{padding:20px;background:#eff6fd;margin:8px 0;border-radius:12px}
 abbr{float:right} header{text-align:center}
 </style>
-<main><h2>Synthetic conversation</h2><section role="log"><div aria-label="Message sent January 3, 2024, 11:55 AM by Example">Recent</div></section><div contenteditable="true" role="textbox"></div></main>
-<aside><input aria-label="Search in conversation"><div id="results"></div></aside>
+<main><h2>Synthetic conversation</h2><section role="log"><div data-message-id="unique" data-is-self="true" aria-label="Message sent January 3, 2024, 11:55 AM by Example">Recent</div></section><div contenteditable="true" role="textbox"></div></main>
+<aside role="complementary"><input aria-label="Search in conversation"><div id="results"></div><span role="status" id="marker"></span></aside>
 <script>
 const input=document.querySelector('input'),log=document.querySelector('section')
 window.queries=[]
@@ -13,7 +13,7 @@ input.onkeydown=e=>{
  if(e.key!=='Enter'||!input.value)return
  const word=input.value
  queries.push(word)
- results.replaceChildren()
+ results.replaceChildren(); marker.textContent="Loading";const sequence=queries.length
  function add(year){
  if(input.value!==word)return
  const row=document.createElement('div')
@@ -28,6 +28,6 @@ input.onkeydown=e=>{
  results.append(row)
  }
  setTimeout(()=>add(2021),120)
- setTimeout(()=>add(2023),300)
+ setTimeout(()=>{if(sequence===queries.length){add(2023);marker.textContent="End of results"}},350)
 }
 </script>

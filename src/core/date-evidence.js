@@ -107,7 +107,7 @@ function dateEvidence(date, source) {
   const lowerBound = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   return makeEvidence(new Date(lowerBound), PRECISION.VERIFIED_DATE, source, {
     lowerBound,
-    upperBound: lowerBound + 86400000 - 1,
+    upperBound: new Date(lowerBound).setHours(23, 59, 59, 999),
   });
 }
 
@@ -117,7 +117,7 @@ function estimatedDateEvidence(date, source, extra = {}) {
   return {
     ...makeEvidence(new Date(lowerBound), PRECISION.ESTIMATED, source, {
       lowerBound,
-      upperBound: lowerBound + 86400000 - 1,
+      upperBound: new Date(lowerBound).setHours(23, 59, 59, 999),
     }),
     ...extra,
   };
@@ -239,6 +239,26 @@ export function parseTimestampEvidence(raw, { now = new Date(), source = 'unknow
   const text = normalizeText(original);
   if (!text) return null;
 
+  if (/\s+(?:asia\/dhaka|bdt|বাংলাদেশ সময়)$/u.test(text)) {
+    const plain = text.replace(/\s+(?:asia\/dhaka|bdt|বাংলাদেশ সময়)$/u, '');
+    const value = parseTimestampEvidence(plain, { now, source });
+    if (!value || value.precision < 3) return value;
+    const date = new Date(value.timestamp);
+    const timestamp = Date.UTC(
+      date.getFullYear(),
+      date.getMonth(),
+      date.getDate(),
+      date.getHours() - 6,
+      date.getMinutes(),
+    );
+    return {
+      ...value,
+      timestamp,
+      lowerBound: timestamp,
+      upperBound: timestamp + (value.precision === 3 ? 86399999 : 0),
+      zone: 'Asia/Dhaka',
+    };
+  }
   let match = text.match(
     /message sent\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{1,2}),\s*(\d{4}),\s*(\d{1,2}):(\d{2})\s*(am|pm)/u,
   );
@@ -295,23 +315,10 @@ export function parseTimestampEvidence(raw, { now = new Date(), source = 'unknow
     const key = match[1] === 'sept' ? 'sep' : match[1];
     const time = match[3] ? parseTime(match[3], match[4], match[5]) : null;
     if (match[3] && !time) return null;
-    let date = validDate(
-      reference.getFullYear(),
-      SHORT_MONTHS[key],
-      Number(match[2]),
-      time ? time[0] : 0,
-      time ? time[1] : 0,
-    );
-    if (!date) return null;
-    if (date.getTime() > reference.getTime())
-      date = validDate(
-        reference.getFullYear() - 1,
-        SHORT_MONTHS[key],
-        Number(match[2]),
-        time ? time[0] : 0,
-        time ? time[1] : 0,
-      );
-    return estimatedDateEvidence(date, source, { yearInferred: true });
+    const month = SHORT_MONTHS[key],
+      day = Number(match[2]);
+    if (!validDate(2000, month, day)) return null;
+    return { ...unknownEvidence(source, 'missing-year'), month, day, time };
   }
 
   match = text.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/u);
@@ -326,7 +333,7 @@ export function parseTimestampEvidence(raw, { now = new Date(), source = 'unknow
   const startToday = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate());
   if (['today', 'আজ'].includes(text)) return dateEvidence(startToday, source);
   if (['yesterday', 'গতকাল'].includes(text))
-    return dateEvidence(new Date(startToday.getTime() - 86400000), source);
+    return dateEvidence(new Date(new Date(startToday).setDate(startToday.getDate() - 1)), source);
   if (['day before yesterday', 'পরশু'].includes(text))
     return dateEvidence(new Date(startToday.getTime() - 172800000), source);
   if (Object.hasOwn(WEEKDAYS, text))

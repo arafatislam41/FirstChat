@@ -48,13 +48,19 @@ test('parses ISO dates, 24-hour dates, and retains day-only ranges', () => {
   assert.equal(dayOnly.upperBound - dayOnly.lowerBound, 86400000 - 1);
 });
 
-test('marks abbreviated dates without a year as estimates and chooses a non-future year', () => {
-  const earlier = parseTimestampEvidence('Sep 13', { now: NOW });
-  const futureInYear = parseTimestampEvidence('Apr 1', { now: NOW });
-  assert.equal(earlier.timestamp, at(2024, 8, 13));
-  assert.equal(futureInYear.timestamp, at(2024, 3, 1));
-  assert.equal(earlier.precision, PRECISION.ESTIMATED);
-  assert.equal(earlier.yearInferred, true);
+test('month and day do not imply a year or clock time', () => {
+  for (const [label, month, day] of [
+    ['Sep 13', 8, 13],
+    ['Apr 1', 3, 1],
+    ['Feb 29', 1, 29],
+  ]) {
+    const v = parseTimestampEvidence(label, { now: NOW });
+    assert.equal(v.timestamp, null);
+    assert.equal(v.confidence, 'UNKNOWN');
+    assert.equal(v.month, month);
+    assert.equal(v.day, day);
+    assert.equal(v.time, null);
+  }
 });
 
 test('parses Bengali month names and Bengali numerals', () => {
