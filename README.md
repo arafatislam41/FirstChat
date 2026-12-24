@@ -14,7 +14,7 @@ Find where your conversation began.
 
 [বাংলা নির্দেশিকা](README.bn.md) · [Install](README.txt) · [Troubleshooting](SUPPORT.md)
 
-FirstChat opens a dashboard for the selected conversation. No search or scroll starts until you choose a task. This desktop Chrome beta has only been tested with synthetic conversations.
+FirstChat opens a dashboard for the selected conversation. No search or scroll starts until you choose a task. Testing includes synthetic conversations and limited live checks on desktop Chrome. Neither a complete count nor the first-ever message is guaranteed.
 
 ## Install and update
 

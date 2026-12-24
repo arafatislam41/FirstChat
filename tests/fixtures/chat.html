@@ -5,7 +5,7 @@ section,aside{height:72vh;background:white;overflow:auto;padding:16px}input{widt
 abbr{float:right} header{text-align:center}
 </style>
 <main><h2>Synthetic conversation</h2><section role="log"><div data-message-id="unique" data-is-self="true" aria-label="Message sent January 3, 2024, 11:55 AM by Example">Recent</div></section><div contenteditable="true" role="textbox"></div></main>
-<aside role="complementary"><input aria-label="Search in conversation"><div id="results"></div><span role="status" id="marker"></span></aside>
+<aside><div id="panel"><div><input aria-label="Search in conversation"></div><div id="results"></div><span role="status" id="marker"></span></div></aside>
 <script>
 const input=document.querySelector('input'),log=document.querySelector('section')
 window.queries=[]
@@ -18,7 +18,7 @@ input.onkeydown=e=>{
  if(input.value!==word)return
  const row=document.createElement('div')
  row.role='button'
- row.innerHTML='<abbr>January 2, '+year+'</abbr><span></span>'
+ row.innerHTML='<div role="heading">Test</div><div role="group"><abbr>January 2, '+year+'</abbr><span></span></div>'
  row.querySelector('span').textContent=word
  row.onclick=()=>{
  log.innerHTML='<header><img width="60" height="60" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E"><h3>Conversation began</h3><p>Messages and calls are secured with end-to-end encryption</p></header><div aria-label="Message sent January 2, '+year+', 10:15 AM by Example"></div><div style="height:110vh"></div>'
@@ -28,6 +28,6 @@ input.onkeydown=e=>{
  results.append(row)
  }
  setTimeout(()=>add(2021),120)
- setTimeout(()=>{if(sequence===queries.length){add(2023);marker.textContent="End of results"}},350)
+ setTimeout(()=>{if(sequence===queries.length){add(2023);add(2023);marker.textContent="3 results"}},350)
 }
 </script>

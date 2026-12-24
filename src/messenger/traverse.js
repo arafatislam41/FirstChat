@@ -1,13 +1,23 @@
 import { normalizeText } from '../shared/config.js';
 export function searchRoot(input) {
-  return (
-    input?.closest('aside,[role=complementary],[role=search],[role=dialog]') || input?.parentElement
-  );
+  if (!input) return null;
+  let fallback = input.parentElement;
+  for (let p = input.parentElement; p && p !== input.ownerDocument?.body; p = p.parentElement) {
+    if (p.querySelector('[role=log],[role=grid],nav,[role=navigation],[contenteditable=true]')) break;
+    if (p.matches('aside,[role=complementary],[role=dialog]')) return p;
+    if (p.querySelector('[role=status],[aria-live]')) {
+      fallback = p;
+      if (p.querySelector('[role=button] abbr,[role=button] [role=heading],[role=button] h3')) return p;
+    }
+  }
+  return fallback;
 }
 const marks = '[role=status],[aria-live],[aria-posinset],button[aria-label],[role=button][aria-label]';
 export function capture(root) {
   const seen = new WeakMap();
-  for (const e of root?.querySelectorAll(marks + ',abbr') || [])
+  for (const e of root?.querySelectorAll(
+    marks + ',abbr,[role=button] [role=heading],[role=button] h3',
+  ) || [])
     seen.set(e, normalizeText(e.textContent));
   return seen;
 }
@@ -30,6 +40,7 @@ export function inspect(adapter, word) {
     .filter((e) => e.matches('[role=status],[aria-live]') && fresh(e))
     .map((e) => normalizeText(e.textContent).replace(/[০-৯]/g, (x) => String('০১২৩৪৫৬৭৮৯'.indexOf(x))));
   const position = labels.map((x) => x.match(/^(\d+)\s*(?:of|\/|এর মধ্যে)\s*(\d+)$/)).find(Boolean);
+  const count = labels.map((x) => x.match(/^([\d,]+) results?$/)).find(Boolean);
   const older = info.find(
     (e) =>
       e.matches('button,[role=button]') &&
@@ -42,7 +53,7 @@ export function inspect(adapter, word) {
     busy,
     older,
     index: Number(position?.[1]),
-    total: Number(position?.[2]),
+    total: Number(position?.[2] ?? count?.[1].replaceAll(',', '')),
     zero: labels.some((x) =>
       /^(no (?:results|messages)(?: found)?|0 results|কোনো ফলাফল পাওয়া যায়নি)[.!।]?$/.test(x),
     ),
@@ -75,7 +86,8 @@ export async function traverse(a, word, ctx, progress) {
     ctx.throwIfCancelled();
     if (!a.isSameConversation(route)) throw Error('Conversation changed');
   };
-  const emit = (state, visible = 0) => progress?.({ state, visible, discovered: seen.size });
+  const emit = (state, visible = 0) =>
+    progress?.({ state, visible, discovered: Math.max(visible, seen.size) });
   const score = (t) => (a.target ? Math.abs(t - a.target) : t);
   try {
     for (let pass = 0; pass < 100000; pass++) {
@@ -166,7 +178,10 @@ export async function traverse(a, word, ctx, progress) {
         }
       } else if (rows.length) {
         const atEnd = !pane || pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2;
-        const proved = ui.total > 0 ? seen.size === ui.total : ui.end || disabled(ui.older);
+        const proved =
+          ui.total > 0
+            ? (rows.length === ui.total && new Set(rows).size === rows.length) || seen.size === ui.total
+            : ui.end || disabled(ui.older);
         if (atEnd && proved && stable) {
           emit('VERIFYING_EXHAUSTION');
           confirm++;

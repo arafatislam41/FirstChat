@@ -160,11 +160,19 @@ export class MessengerAdapter {
     if (!field || normalizeText(field.value) !== normalizeText(keyword)) return [];
     const fieldBox = rectangle(field);
     const unique = new Set();
-    for (const abbr of this.all('abbr', searchRoot(field))) {
+    const root = searchRoot(field);
+    const counted = Array.from(root.querySelectorAll('[role=status]')).some(
+      (x) => this.isVisible(x) && /^\d[\d,]* results?$/i.test(x.textContent.trim()),
+    );
+    for (const abbr of this.all(
+      'abbr,[role=button] [role=heading],[role=button] h3',
+      searchRoot(field),
+    )) {
       if (this.prior?.get(abbr) === normalizeText(abbr.textContent)) continue;
       const row = abbr.closest('[role="button"]');
       if (
         !row ||
+        (!abbr.matches('abbr') && !row.querySelector('[role=group],abbr')) ||
         row.closest('[role=grid],[role=log],nav,[role=navigation],a,form,[contenteditable]') ||
         row.querySelector('input,button,a,[role=button]') ||
         /^(send|call|delete|block|report)\b/i.test(row.getAttribute('aria-label') || '')
@@ -179,7 +187,8 @@ export class MessengerAdapter {
         box.right < fieldBox.left ||
         box.left > fieldBox.right ||
         box.left < fieldBox.left - 150 ||
-        !text.includes(normalizeText(keyword))
+        (!text.includes(normalizeText(keyword)) &&
+          !(counted && row.querySelector('h3,[role=heading]') && row.querySelector('[role=group]')))
       )
         continue;
       unique.add(row);
@@ -255,7 +264,7 @@ export class MessengerAdapter {
       const box = rectangle(node);
       if (box.height <= 0 || box.bottom <= bounds.top || box.top >= bounds.bottom) continue;
       const evidence = parseTimestampEvidence(
-        node.getAttribute('datetime') || node.getAttribute('aria-label') || '',
+        node.getAttribute('datetime') || (node.getAttribute('aria-label') || '').split(/ by /i, 1)[0],
         { source: 'message-accessibility-label' },
       );
       if (evidence?.precision >= 3 && Number.isFinite(evidence.timestamp))
@@ -264,6 +273,11 @@ export class MessengerAdapter {
           exactMatch: word
             ? safeText(
                 node.matches('time') ? node.closest('[role=row],[data-message-id]') || node : node,
+              ).includes(word) ||
+              normalizeText(
+                (node.getAttribute('aria-label') || '').match(
+                  /^(?:Enter,\s*)?Message sent [^\n]*? by [^:\n]+:\s*([\s\S]*)/i,
+                )?.[1] || '',
               ).includes(word)
             : false,
           distance: Math.abs((box.top + box.bottom - bounds.top - bounds.bottom) / 2),
@@ -286,6 +300,8 @@ export class MessengerAdapter {
         ? { fingerprint: row.fingerprint, evidence: verified.evidence, exactMatch: true }
         : null;
     }
+    // Count structurally verified fuzzy search rows, but only navigate to literal hits.
+    if (!safeText(row).includes(normalizeText(keyword))) return null;
     const fingerprint = this.rowFingerprint(row);
     const matching = this.resultRows(keyword).filter(
       (item) => this.rowFingerprint(item) === fingerprint,
@@ -361,7 +377,8 @@ export class MessengerAdapter {
     const first = messages.sort((a, b) => rectangle(a).top - rectangle(b).top)[0];
     const stamp = first
       ? parseTimestampEvidence(
-          first.getAttribute('datetime') || first.getAttribute('aria-label') || '',
+          first.getAttribute('datetime') ||
+            (first.getAttribute('aria-label') || '').split(/ by /i, 1)[0],
           { source: 'message-accessibility-label' },
         )
       : null;

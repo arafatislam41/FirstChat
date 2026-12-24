@@ -114,11 +114,15 @@ try {
   await click('minimize');
   await page.screenshot({ path: 'artifacts/compact.png' });
   await click('restore');
+  await page.locator('[role=log]').evaluate((log) => {
+    log.innerHTML =
+      '<div><div data-message-id="one">Text</div><div role="button" aria-label="Enter, Message sent 9:15 AM by You: Text"></div></div>';
+  });
   await click('counter');
   await click('live');
   await page.waitForTimeout(350);
   console.log('Loaded count', await control('details'));
-  assert.match(await control('details'), /1|১/);
+  assert.match(await control('details'), /1 messages • You 1 · Other 0 .*Unknown 0/);
   assert.deepEqual(await page.evaluate(() => queries), []);
   const openReport = page.context().waitForEvent('page', { timeout: 6000 });
   await click('view-details');

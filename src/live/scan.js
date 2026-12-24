@@ -2,7 +2,20 @@ import { MessageAggregator } from '../analytics/aggregator.js';
 import { RunContext } from '../core/cancellation.js';
 import { parseTimestampEvidence } from '../core/date-evidence.js';
 
-const selector = '[data-message-id],[aria-label^="Message sent "],[aria-label^="মেসেজ পাঠানো"]';
+const messageLabel =
+  '[aria-label^="Enter, Message sent "],[aria-label^="Message sent "],[aria-label^="মেসেজ পাঠানো"]';
+const selector = '[data-message-id],' + messageLabel;
+function messageContainer(label, log) {
+  if (label.hasAttribute('data-message-id')) return label;
+  for (let p = label.parentElement; p && p !== log; p = p.parentElement) {
+    if (p.hasAttribute('data-message-id')) return p;
+    if (p.querySelectorAll(messageLabel).length !== 1) break;
+    const ids = p.querySelectorAll('[data-message-id]');
+    if (ids.length === 1) return ids[0];
+    if (ids.length > 1) break;
+  }
+  return label;
+}
 export function readBatch(log) {
   const rows = [...log.querySelectorAll(selector)].filter(
     (n) =>
@@ -10,10 +23,18 @@ export function readBatch(log) {
       !n.closest('[aria-hidden=true],[role=separator],[role=progressbar]') &&
       n.getClientRects().length,
   );
-  return rows.map((node) => {
-    const label = node.getAttribute('aria-label') || '';
-    const sender = node.getAttribute('data-sender') || label.match(/ by ([^,\n]+)$/i)?.[1];
-    const time = node.querySelector('time[datetime]')?.dateTime || label;
+  // Messenger can render a keyboard-accessible button beside each ID-bearing bubble.
+  // Pick one representation per window, never sum parallel collections.
+  const accessible = rows.filter((n) => n.matches?.(messageLabel) || n.querySelector(messageLabel));
+  const parallel = accessible.some((n) => n.matches?.('[aria-label^="Enter, Message sent "]'));
+  return (parallel ? accessible : rows).map((row) => {
+    const labelled = row.matches?.(messageLabel) ? row : row.querySelector(messageLabel) || row;
+    const node = parallel ? messageContainer(labelled, log) : row;
+    const label = labelled.getAttribute('aria-label') || '';
+    const sender =
+      node.getAttribute('data-sender') ||
+      label.match(/^(?:Enter,\s*)?Message sent [^\n]*? by ([^:\n]{1,100})(?::|$)/i)?.[1]?.trim();
+    const time = node.querySelector('time[datetime]')?.dateTime || label.split(/ by /i, 1)[0];
     const timestamp = parseTimestampEvidence(time)?.timestamp;
     const type =
       node.getAttribute('data-message-type') ||
@@ -40,7 +61,7 @@ export function readBatch(log) {
         audio: { audio_files: [{}] },
         sticker: { sticker: {} },
       }[type],
-      content: node.innerText || undefined,
+      content: node.innerText || label.match(/ by [^:\n]+:\s*([\s\S]*)/i)?.[1] || undefined,
     };
   });
 }

@@ -102,3 +102,11 @@ for (const wrap of [true, false])
     assert.equal(f.a.lastLoadStatus, wrap ? 'STALLED' : 'EXHAUSTED');
     if (!wrap) assert.equal(rows[0].time, 97);
   });
+test('identical previews can satisfy an explicit total only when mounted together', async () => {
+  for (const total of [3, 4]) {
+    const f = fixture(3, { status: () => ({ total }) });
+    f.a.rowFingerprint = () => 'same';
+    await f.run();
+    assert.equal(f.a.lastLoadStatus, total === 3 ? 'EXHAUSTED' : 'STALLED');
+  }
+});
